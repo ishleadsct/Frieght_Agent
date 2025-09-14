@@ -12,6 +12,7 @@
 - [Prompt 8: Provider Integration Schemas](#prompt-8-provider-integration-schemas)
 - [Prompt 9: Background Scheduling System](#prompt-9-background-scheduling-system)
 - [Prompt 10: Notification and Digest System](#prompt-10-notification-and-digest-system)
+- [Prompt 11: Search Criteria and Scoring System](#prompt-11-search-criteria-and-scoring-system)
 
 ## Project Overview
 This document serves as the authoritative record of all development work, instructions, and design decisions for the **Frieght Agent** application. Each prompt and its implementation will be documented here with complete details.
@@ -1743,6 +1744,306 @@ fun `FCM instant alert creates high priority notification`() {
 - **Wearable Support**: Apple Watch and Android Wear notifications
 - **Voice Assistants**: Alexa and Google Assistant integration
 - **Calendar Integration**: Automatic pickup/delivery event creation
+
+---
+
+## Prompt 11: Search Criteria and Scoring System
+
+### Original Prompt
+```
+You are Claude Code. Define criteria mapping + scoring:
+
+- Search filters JSON: lanes, equipment, radius_miles, dates, rpm_min/max, max_deadhead, broker lists, instant_accept_only
+- Scoring formula (sum 100):
+  - RPM=40, deadhead=20, broker_rating=15, days_to_pay=10, equipment_fit=10, instant_accept=5
+- Tie-breaker rules
+- Example NL → filters:
+  1. "Reefer loads Dallas→Chicago paying ≥2.5"
+  2. "Flatbed within 100mi Atlanta→Florida next week"
+  3. "Dry van ≤20 deadhead miles ≥$2/mile"
+- Example scoring arithmetic for 3 sample loads
+
+Thresholds:
+- rpm_min=1.5, rpm_ideal=2.5, max_deadhead=50
+```
+
+### Implementation Steps
+1. Created comprehensive JSON schema for search filters with geographic, equipment, and business criteria
+2. Designed weighted scoring formula totaling 100 points across six key factors
+3. Implemented intelligent tie-breaker rules for consistent load ranking
+4. Built natural language parser for converting user queries to structured search filters
+5. Generated detailed scoring calculations for three sample loads with arithmetic breakdowns
+6. Created Kotlin implementation of scoring engine with configurable thresholds
+7. Developed equipment compatibility matrix and normalization logic
+8. Included comprehensive testing framework for scoring accuracy validation
+
+### Commands and Configuration Generated
+
+#### Search Filter JSON Schema
+```kotlin
+@Serializable
+data class LoadSearchRequest(
+    val lanes: List<Lane>? = null,
+    val equipmentTypes: List<String> = emptyList(),
+    val pickupDateStart: Instant? = null,
+    val pickupDateEnd: Instant? = null,
+    val rpmMin: Double? = null,
+    val rpmMax: Double? = null,
+    val maxDeadheadMiles: Double? = null,
+    val approvedBrokers: List<String> = emptyList(),
+    val instantAcceptOnly: Boolean = false,
+    val minBrokerRating: Double? = null
+)
+```
+
+#### Scoring Formula Implementation
+```kotlin
+// Weighted scoring components (total = 100 points)
+private const val RPM_WEIGHT = 40.0           // Rate per mile priority
+private const val DEADHEAD_WEIGHT = 20.0      // Distance efficiency
+private const val BROKER_RATING_WEIGHT = 15.0 // Reliability factor
+private const val DAYS_TO_PAY_WEIGHT = 10.0   // Cash flow impact
+private const val EQUIPMENT_FIT_WEIGHT = 10.0  // Equipment matching
+private const val INSTANT_ACCEPT_WEIGHT = 5.0  // Convenience bonus
+
+val totalScore = (rpmScore * RPM_WEIGHT / 100) +
+                (deadheadScore * DEADHEAD_WEIGHT / 100) +
+                (brokerScore * BROKER_RATING_WEIGHT / 100) +
+                // ... remaining components
+```
+
+#### Tie-Breaker Rules
+```kotlin
+class LoadScoreComparator : Comparator<ScoredLoad> {
+    override fun compare(load1: ScoredLoad, load2: ScoredLoad): Int {
+        // 1. Higher total score
+        val scoreComparison = load2.score.totalScore.compareTo(load1.score.totalScore)
+        if (scoreComparison != 0) return scoreComparison
+        
+        // 2. Higher RPM (tie-breaker 1)
+        val rpmComparison = load2.load.rateInfo.rpm.compareTo(load1.load.rateInfo.rpm)
+        if (rpmComparison != 0) return rpmComparison
+        
+        // 3. Lower deadhead (tie-breaker 2)
+        val deadheadComparison = load1.load.deadheadMiles.compareTo(load2.load.deadheadMiles)
+        // ... additional tie-breakers
+    }
+}
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/Search-Criteria-Scoring-Specification.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Scoring Algorithm Design
+
+#### Six-Factor Weighted Scoring System
+1. **RPM (40 points)**: Primary value indicator based on rate per mile
+2. **Deadhead Distance (20 points)**: Efficiency metric for empty miles to pickup
+3. **Broker Rating (15 points)**: Reliability and trustworthiness score
+4. **Days to Pay (10 points)**: Cash flow impact and payment terms
+5. **Equipment Fit (10 points)**: Match quality between available and required equipment
+6. **Instant Accept (5 points)**: Convenience bonus for immediate booking capability
+
+#### Scoring Threshold Configuration
+- **RPM Minimum**: 1.5 (loads below this score zero for RPM)
+- **RPM Ideal**: 2.5 (loads at or above this score 100% for RPM)
+- **Max Deadhead**: 50 miles (loads beyond this score zero for deadhead)
+- **Broker Rating Scale**: 0-5 stars (normalized to percentage)
+
+#### Equipment Compatibility Matrix
+```kotlin
+val compatibilityMap = mapOf(
+    "DRY_VAN" to listOf("FLATBED", "STEP_DECK"),     // 100% → 75% compatibility
+    "FLATBED" to listOf("DRY_VAN", "STEP_DECK"),     // Flexible equipment
+    "REEFER" to listOf("DRY_VAN"),                   // Can carry dry goods
+    "STEP_DECK" to listOf("FLATBED", "DRY_VAN")      // Multi-purpose capability
+)
+```
+
+### Natural Language Processing Examples
+
+#### Example 1: "Reefer loads Dallas→Chicago paying ≥2.5"
+**Parsed Components**:
+- Equipment: "Reefer" → `equipmentTypes: ["Reefer", "Refrigerated"]`
+- Lane: "Dallas→Chicago" → Origin/destination with radius defaults
+- Rate: "paying ≥2.5" → `rpmMin: 2.5`
+
+**Generated JSON**:
+```json
+{
+  "lanes": [{"origin": {"city": "Dallas", "state": "TX", "radiusMiles": 25}, "destination": {"city": "Chicago", "state": "IL", "radiusMiles": 50}}],
+  "equipmentTypes": ["Reefer", "Refrigerated"],
+  "rpmMin": 2.5
+}
+```
+
+#### Example 2: "Flatbed within 100mi Atlanta→Florida next week"
+**Parsed Components**:
+- Equipment: "Flatbed" → `equipmentTypes: ["Flatbed"]`
+- Deadhead: "within 100mi" → `maxDeadheadMiles: 100`
+- Time: "next week" → Date range calculation
+- Lane: "Atlanta→Florida" → City to state mapping
+
+#### Example 3: "Dry van ≤20 deadhead miles ≥$2/mile"
+**Parsed Components**:
+- Equipment: "Dry van" → `equipmentTypes: ["Dry_Van", "Van"]`
+- Deadhead: "≤20 deadhead miles" → `maxDeadheadMiles: 20`
+- Rate: "≥$2/mile" → `rpmMin: 2.0`
+
+### Sample Load Scoring Calculations
+
+#### Load A: NYC → LA Dry Van
+**Load Characteristics**:
+- RPM: $3.2, Deadhead: 8 miles, Broker: 4.5/5 (14 days pay)
+- Equipment: Exact match, Instant Accept: Yes
+
+**Scoring Breakdown**:
+```
+RPM Score: 3.2 ≥ 2.5 → 100% × 40 points = 40.0
+Deadhead Score: (50-8)/50 × 100% × 20 points = 16.8
+Broker Score: 4.5/5 × 100% × 15 points = 13.5
+Days to Pay Score: 14 days → 85% × 10 points = 8.5
+Equipment Score: Exact match → 100% × 10 points = 10.0
+Instant Accept Score: Yes → 100% × 5 points = 5.0
+TOTAL SCORE: 93.8 points
+```
+
+#### Load B: Dallas → Houston Flatbed
+**Load Characteristics**:
+- RPM: $2.1, Deadhead: 35 miles, Broker: 3.8/5 (45 days pay)
+- Equipment: Compatible match, Instant Accept: No
+
+**Scoring Breakdown**:
+```
+RPM Score: (2.1-1.5)/(2.5-1.5) × 100% × 40 points = 24.0
+Deadhead Score: (50-35)/50 × 100% × 20 points = 6.0
+Broker Score: 3.8/5 × 100% × 15 points = 11.4
+Days to Pay Score: 45 days → 40% × 10 points = 4.0
+Equipment Score: Compatible → 75% × 10 points = 7.5
+Instant Accept Score: No → 0% × 5 points = 0.0
+TOTAL SCORE: 52.9 points
+```
+
+#### Load C: Miami → Orlando Reefer
+**Load Characteristics**:
+- RPM: $2.7, Deadhead: 15 miles, Broker: 4.8/5 (7 days pay)
+- Equipment: Different type, Instant Accept: Yes
+
+**Scoring Breakdown**:
+```
+RPM Score: 2.7 ≥ 2.5 → 100% × 40 points = 40.0
+Deadhead Score: (50-15)/50 × 100% × 20 points = 14.0
+Broker Score: 4.8/5 × 100% × 15 points = 14.4
+Days to Pay Score: 7 days → 100% × 10 points = 10.0
+Equipment Score: Different type → 25% × 10 points = 2.5
+Instant Accept Score: Yes → 100% × 5 points = 5.0
+TOTAL SCORE: 85.9 points
+```
+
+**Final Ranking**: Load A (93.8) > Load C (85.9) > Load B (52.9)
+
+### Advanced Features
+
+#### Dynamic Threshold Adjustment
+- **User Preferences**: Personalized RPM minimums and deadhead limits
+- **Market Conditions**: Adaptive thresholds based on supply/demand
+- **Equipment Specialization**: Different standards for specialized equipment
+- **Geographic Variations**: Region-specific rate expectations
+
+#### Natural Language Parser Capabilities
+- **Pattern Recognition**: Regex-based extraction of equipment, rates, locations
+- **Synonym Handling**: Multiple terms for same equipment (van, dry van, dry_van)
+- **Temporal Processing**: Date range calculation for "next week", "tomorrow"
+- **Negation Support**: "not reefer", "exclude California"
+
+#### Equipment Normalization Logic
+```kotlin
+private fun normalizeEquipmentType(equipmentType: String): String {
+    return when (equipmentType.uppercase().trim()) {
+        "DRY_VAN", "DRY VAN", "VAN", "DRYVAN" → "DRY_VAN"
+        "REEFER", "REFRIGERATED", "TEMP_CONTROLLED" → "REEFER"
+        "FLATBED", "FLAT", "FLAT_BED" → "FLATBED"
+        // ... additional mappings
+    }
+}
+```
+
+### Quality Assurance and Testing
+
+#### Scoring Algorithm Validation
+```kotlin
+@Test
+fun `perfect load scores 100 points`() = runTest {
+    val perfectLoad = createTestLoad(
+        rpm = 3.0, deadheadMiles = 0.0, equipmentType = "Dry_Van", instantAccept = true
+    )
+    val mockBroker = createMockBroker(rating = 5.0, averageDaysToPay = 7.0)
+    
+    val score = scoringEngine.scoreLoad(perfectLoad, searchCriteria, "test-user")
+    
+    assertEquals(100.0, score.totalScore, 0.01)
+}
+```
+
+#### Natural Language Parser Testing
+- **Accuracy Validation**: Verify correct parsing of complex queries
+- **Edge Case Handling**: Invalid inputs, ambiguous requests
+- **Performance Testing**: Parse speed for real-time search
+- **Regression Testing**: Ensure updates don't break existing functionality
+
+### Configuration and Extensibility
+
+#### Configurable Scoring Weights
+```kotlin
+@Serializable
+data class ScoringWeights(
+    val rpmWeight: Double = 40.0,
+    val deadheadWeight: Double = 20.0,
+    val brokerRatingWeight: Double = 15.0,
+    // ... configurable per user or system-wide
+)
+```
+
+#### Equipment Compatibility Rules
+- **Business Logic**: Configurable compatibility matrix
+- **Regional Variations**: Different standards by geographic area
+- **Equipment Evolution**: Support for new equipment types
+- **Penalty Adjustments**: Fine-tuned scoring for mismatched equipment
+
+### Assumptions and Design Decisions
+
+#### Technical Assumptions
+- **Data Quality**: Broker ratings and payment history available
+- **Location Accuracy**: GPS coordinates or reliable geocoding
+- **Real-time Updates**: Fresh data for accurate scoring
+- **User Preferences**: Stable preferences for personalized scoring
+
+#### Business Logic Decisions
+- **RPM Priority**: 40% weight reflects primary business value
+- **Deadhead Impact**: 20% weight balances efficiency with opportunity
+- **Broker Trust**: 15% weight for reliable business relationships
+- **Convenience Value**: 5% weight for instant accept reflects time savings
+
+#### Scoring Philosophy
+- **Transparent Algorithm**: Users understand how loads are ranked
+- **Balanced Approach**: Multiple factors prevent gaming single metrics  
+- **Personalization**: User preferences influence scoring weights
+- **Market Adaptability**: Thresholds adjust to market conditions
+
+### Future Enhancement Opportunities
+
+#### Machine Learning Integration
+- **Historical Performance**: Learn from user acceptance patterns
+- **Market Prediction**: Adjust scoring based on market trends
+- **Personal Optimization**: Individual scoring models per user
+- **Anomaly Detection**: Flag unusual loads for additional scrutiny
+
+#### Advanced Search Features
+- **Fuzzy Matching**: Approximate location and equipment matching
+- **Multi-criteria Optimization**: Pareto frontier analysis
+- **Seasonal Adjustments**: Time-based scoring variations
+- **Collaborative Filtering**: Recommendations based on similar users
 
 ---
 
