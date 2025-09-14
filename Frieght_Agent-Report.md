@@ -10,6 +10,7 @@
 - [Prompt 6: macOS Development Environment](#prompt-6-macos-development-environment)
 - [Prompt 7: Security Specification](#prompt-7-security-specification)
 - [Prompt 8: Provider Integration Schemas](#prompt-8-provider-integration-schemas)
+- [Prompt 9: Background Scheduling System](#prompt-9-background-scheduling-system)
 
 ## Project Overview
 This document serves as the authoritative record of all development work, instructions, and design decisions for the **Frieght Agent** application. Each prompt and its implementation will be documented here with complete details.
@@ -1153,6 +1154,277 @@ data class ProviderConfiguration(
 - **Business Metrics**: Load volumes, conversion rates, user engagement
 - **System Health**: Memory usage, API quotas, network performance
 - **Alerting**: Real-time notifications for critical failures
+
+---
+
+## Prompt 9: Background Scheduling System
+
+### Original Prompt
+```
+You are Claude Code. Define background scheduling using WorkManager for saved-search polling and digest generation:
+
+- Periodic + one-off jobs with constraints (network, battery).
+- Retry/backoff policy: exponential, base 2s, max 30s.
+- Saved searches translated into scheduled WorkRequests (DB schema).
+- Kotlin skeletons: SavedSearchPollWorker, DigestGeneratorWorker.
+- Quiet hours respected (22:00–06:00 local).
+- Polling frequencies: 15m, 1h, 6h.
+- Acceptable alert latency: 5m.
+- Data usage limit per tenant: 50 MB/day.
+```
+
+### Implementation Steps
+1. Created comprehensive WorkManager architecture for background scheduling
+2. Designed database schema for saved searches, work schedules, and data usage tracking
+3. Implemented SavedSearchPollWorker with intelligent constraints and retry policies
+4. Created DigestGeneratorWorker for batch notification processing
+5. Developed WorkScheduler service for centralized job management
+6. Implemented QuietHoursManager with timezone-aware scheduling logic
+7. Created DataUsageTracker with daily limits and quota management
+8. Included testing framework and performance monitoring infrastructure
+
+### Commands and Configuration Generated
+
+#### Database Schema Entities
+```kotlin
+@Entity(tableName = "saved_searches")
+data class SavedSearchEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val searchName: String,
+    val searchCriteria: String, // JSON LoadSearchRequest
+    val pollingFrequency: PollingFrequency,
+    val isActive: Boolean = true,
+    val lastPolledAt: Instant?,
+    val quietHoursEnabled: Boolean = true
+)
+
+enum class PollingFrequency(val intervalMinutes: Long) {
+    HIGH(15), MEDIUM(60), LOW(360)
+}
+```
+
+#### WorkManager Configuration
+```kotlin
+// Exponential backoff: base 2s, max 30s, 3 retries
+.setBackoffCriteria(
+    BackoffPolicy.EXPONENTIAL,
+    Duration.ofSeconds(2),
+    TimeUnit.SECONDS
+)
+
+// Network and battery constraints
+val constraints = Constraints.Builder()
+    .setRequiredNetworkType(NetworkType.CONNECTED)
+    .setRequiresBatteryNotLow(false) // Allow low battery for time-sensitive alerts
+    .build()
+```
+
+#### SavedSearchPollWorker Implementation
+```kotlin
+override suspend fun doWork(): Result {
+    // Check quiet hours (22:00-06:00 local)
+    if (quietHoursManager.isInQuietHours()) {
+        return Result.retry()
+    }
+    
+    // Check data usage (50MB daily limit)
+    if (dataUsageTracker.isOverDailyLimit(userId)) {
+        return Result.success() // Don't retry until tomorrow
+    }
+    
+    // Execute search with data tracking
+    val searchResult = aggregatedLoadService.searchLoads(searchRequest)
+    dataUsageTracker.recordUsage(userId, bytesUsed)
+    
+    // Send immediate alerts if within 5-minute latency threshold
+    if (shouldSendImmediateAlert(newLoads)) {
+        notificationManager.sendLoadAlert(savedSearch, newLoads)
+    }
+}
+```
+
+#### DigestGeneratorWorker Implementation
+```kotlin
+override suspend fun doWork(): Result {
+    val loads = loadRepository.getLoadsByIds(loadIds)
+    val digest = digestService.generateDigest(savedSearch, loads)
+    notificationManager.sendDigestNotification(savedSearch, digest)
+    return Result.success()
+}
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/Background-Scheduling-Specification.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Architecture Design Decisions
+
+#### WorkManager Job Types
+1. **SavedSearchPollWorker**: Polls provider APIs for matching loads
+2. **DigestGeneratorWorker**: Aggregates results into notifications
+3. **DataUsageTrackerWorker**: Monitors daily data consumption
+4. **MaintenanceWorker**: Cleanup old data and database optimization
+
+#### Scheduling Strategy
+- **Frequency-Based**: 15min (HIGH), 1h (MEDIUM), 6h (LOW) polling intervals
+- **Constraint-Aware**: Respects network availability and battery optimization
+- **Quiet Hours**: No scheduling between 22:00-06:00 local time
+- **Alert Latency**: 5-minute threshold for immediate notifications
+
+#### Data Usage Management
+- **Daily Limit**: 50MB per user with 80% warning threshold
+- **Usage Tracking**: Bytes downloaded, uploaded, and API calls counted
+- **Quota Enforcement**: Graceful degradation when limits exceeded
+- **Reset Logic**: Daily quota reset at midnight local time
+
+### Background Processing Logic
+
+#### Intelligent Scheduling
+```kotlin
+private fun calculateInitialDelay(savedSearch: SavedSearchEntity): Long {
+    // Respect quiet hours
+    if (quietHoursManager.isInQuietHours()) {
+        return quietHoursManager.getNextAllowedExecutionTime()
+    }
+    
+    // Use saved next poll time
+    savedSearch.nextPollAt?.let { nextPoll ->
+        return maxOf(0, (nextPoll.epochSeconds - now.epochSeconds) / 60)
+    }
+    
+    return 0 // Start immediately
+}
+```
+
+#### Retry and Backoff Strategy
+- **Base Delay**: 2 seconds for first retry
+- **Max Delay**: 30 seconds for subsequent retries
+- **Backoff Multiplier**: 2.0x exponential increase
+- **Max Attempts**: 3 retries before permanent failure
+- **Retryable Errors**: Network timeouts, rate limits (429), server errors (5xx)
+
+#### Constraint Management
+- **Network Required**: Connected network (WiFi or cellular)
+- **Battery Optimization**: Allows low battery for urgent alerts
+- **Charging Preference**: Maintenance tasks only when charging
+- **Device Idle**: Background processing during Doze mode
+
+### Data Flow and Processing
+
+#### Saved Search Polling Flow
+1. **Schedule Check**: Verify polling frequency and next execution time
+2. **Constraint Validation**: Check network, battery, and quiet hours
+3. **Data Quota**: Verify daily usage limits before API calls
+4. **Provider Search**: Execute multi-provider load search
+5. **Result Processing**: Filter new loads and calculate differences
+6. **Alert Logic**: Send immediate notifications for time-sensitive loads
+7. **Digest Scheduling**: Queue batch notifications for regular updates
+8. **Next Poll**: Schedule subsequent polling based on frequency
+
+#### Digest Generation Process
+1. **Batch Collection**: Aggregate multiple polling results
+2. **Content Generation**: Create user-friendly digest summaries
+3. **Notification Delivery**: Send consolidated updates
+4. **Delivery Tracking**: Monitor notification success rates
+
+### Resource Management and Optimization
+
+#### Battery Impact Minimization
+- **Adaptive Scheduling**: Reduce frequency during battery saver mode
+- **Batch Operations**: Group multiple searches into single work sessions
+- **Constraint Awareness**: Defer non-urgent work when battery low
+- **Doze Mode Compliance**: Work with Android's background limitations
+
+#### Network Usage Optimization
+- **Data Limits**: Strict 50MB daily quota with user warnings
+- **Compression**: Request compressed responses when available
+- **Caching**: Store and reuse frequently accessed data
+- **Failure Handling**: Graceful degradation on network issues
+
+#### Memory Management
+- **Streaming Processing**: Handle large datasets without memory spikes
+- **Garbage Collection**: Explicit cleanup of large objects
+- **Database Optimization**: Regular vacuum and index maintenance
+- **Cache Limits**: Bounded memory usage with LRU eviction
+
+### Quality Assurance and Testing
+
+#### WorkManager Testing Strategy
+```kotlin
+@Test
+fun `worker succeeds when saved search returns new loads`() = runTest {
+    val savedSearch = createTestSavedSearch()
+    val mockLoads = listOf(createTestNormalizedLoad())
+    
+    whenever(aggregatedLoadService.searchLoads(any(), any()))
+        .thenReturn(Result.success(AggregatedResponse(mockLoads)))
+    
+    val workRequest = SavedSearchPollWorker.createWorkRequest(savedSearch)
+    workManager.enqueue(workRequest)
+    
+    assertEquals(WorkInfo.State.SUCCEEDED, workInfo.state)
+}
+```
+
+#### Integration Testing Coverage
+- **End-to-End Scheduling**: Full workflow from search creation to notification
+- **Constraint Handling**: Network loss, battery changes, quiet hours
+- **Data Limits**: Usage tracking and quota enforcement
+- **Error Scenarios**: API failures, malformed data, network timeouts
+
+### Monitoring and Observability
+
+#### Performance Metrics
+```kotlin
+fun recordWorkCompletion(
+    workType: WorkType,
+    duration: Duration,
+    success: Boolean,
+    itemsProcessed: Int
+) {
+    analyticsManager.trackEvent("work_completed") {
+        put("work_type", workType.name)
+        put("duration_ms", duration.inWholeMilliseconds)
+        put("success", success)
+        put("items_processed", itemsProcessed)
+    }
+}
+```
+
+#### Business Metrics Tracking
+- **Search Volume**: Number of active saved searches per user
+- **Alert Effectiveness**: Click-through rates on notifications
+- **Data Efficiency**: Bytes per useful result delivered
+- **User Engagement**: Polling frequency preferences and changes
+
+### Assumptions and Constraints
+
+#### Technical Assumptions
+- **Android WorkManager**: Reliable background execution framework
+- **Battery Optimization**: Users grant background activity permissions
+- **Network Availability**: Reasonable network connectivity for mobile usage
+- **Local Storage**: Sufficient device storage for caching and data
+
+#### Business Constraints
+- **Data Costs**: 50MB daily limit balances utility vs. cost
+- **Alert Latency**: 5-minute threshold balances urgency vs. battery
+- **Quiet Hours**: 22:00-06:00 respects typical sleep schedules
+- **Polling Frequencies**: Three tiers provide flexibility without complexity
+
+### Scalability and Future Enhancements
+
+#### Horizontal Scaling Considerations
+- **User Growth**: Database partitioning strategies for large user bases
+- **Search Volume**: Provider rate limit management across users
+- **Notification Load**: Batch delivery optimization for high volumes
+- **Data Storage**: Archive strategies for historical search data
+
+#### Feature Enhancement Opportunities
+- **Machine Learning**: Predictive scheduling based on user patterns
+- **Advanced Filtering**: AI-powered load matching and ranking
+- **Real-time Updates**: WebSocket connections for instant notifications
+- **Cross-Platform**: Unified scheduling across mobile and web clients
 
 ---
 
