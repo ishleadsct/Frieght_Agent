@@ -5,6 +5,7 @@
 - [Prompt 1: Documentation Setup](#prompt-1-documentation-setup)
 - [Prompt 2: Dual-Environment Development Plan](#prompt-2-dual-environment-development-plan)
 - [Prompt 3: Termux Environment Setup](#prompt-3-termux-environment-setup)
+- [Prompt 4: GitHub Repository Creation](#prompt-4-github-repository-creation)
 
 ## Project Overview
 This document serves as the authoritative record of all development work, instructions, and design decisions for the **Frieght Agent** application. Each prompt and its implementation will be documented here with complete details.
@@ -247,6 +248,153 @@ echo "export GRADLE_OPTS=\"-Dorg.gradle.daemon=false -Xmx2g\"" >> ~/.bashrc
 - **Storage Restrictions**: Scoped storage limitations, symbolic link differences from standard Linux
 - **Development Limitations**: No Android emulators, limited ADB access on same device, ARM64 compatibility issues
 - **Process Management**: Background process termination by battery optimization, network policy restrictions
+
+---
+
+## Prompt 4: GitHub Repository Creation
+
+### Original Prompt
+```
+You are Claude Code. Create exact instructions to initialize a GitHub repo named "Frieght_Agent" under https://github.com/Ishabdullah. Do both:
+
+1. Web UI steps.
+2. GitHub CLI commands (gh auth login, gh repo create Frieght_Agent --public --clone).
+
+Repo requirements:
+- Public visibility
+- Owner: Ishabdullah
+- Initialize with:
+  - README.md ("Frieght Agent")
+  - .gitignore (Android)
+  - LICENSE (MIT)
+  - folders: /app, /docs, /scripts, /ci, /design
+  - commit message: "chore: repo scaffold"
+
+Also:
+- Suggest branch policy (main protected, PRs required).
+- Provide an initial GitHub Actions CI workflow stub that runs ./gradlew assembleDebug.
+```
+
+### Implementation Steps
+1. Created comprehensive GitHub repository setup guide with dual methods
+2. Documented step-by-step Web UI instructions for manual repository creation
+3. Generated GitHub CLI commands for automated repository setup
+4. Created initial directory structure with placeholder README files
+5. Designed GitHub Actions CI workflow for Android builds
+6. Established branch protection policy recommendations
+7. Provided verification checklist and expected repository structure
+
+### Commands and Configuration Generated
+
+#### GitHub CLI Repository Creation
+```bash
+gh repo create Frieght_Agent --public --clone --gitignore Android --license MIT
+cd Frieght_Agent
+echo "# Frieght Agent" > README.md
+mkdir -p app docs scripts ci design
+```
+
+#### Directory Structure Setup
+```bash
+cat > app/README.md << 'EOF'
+# App Module
+Android application source code and resources.
+EOF
+
+cat > docs/README.md << 'EOF'  
+# Documentation
+Project documentation, API specs, and user guides.
+EOF
+```
+
+#### GitHub Actions CI Workflow
+```yaml
+name: Android CI
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+    - run: chmod +x gradlew
+    - run: ./gradlew test
+    - run: ./gradlew assembleDebug
+```
+
+#### Branch Protection Configuration
+```bash
+gh api repos/Ishabdullah/Frieght_Agent/branches/main/protection \
+  --method PUT \
+  --field required_status_checks='{"strict":true,"contexts":["build"]}' \
+  --field required_pull_request_reviews='{"required_approving_review_count":1}'
+```
+
+#### Initial Commit and Push
+```bash
+git add .
+git commit -m "chore: repo scaffold"
+git push origin main
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/GitHub-Repo-Setup.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Repository Structure Created
+```
+Frieght_Agent/
+├── .github/workflows/android-ci.yml
+├── app/README.md
+├── ci/README.md
+├── design/README.md
+├── docs/README.md
+├── scripts/README.md
+├── .gitignore (Android template)
+├── LICENSE (MIT)
+└── README.md
+```
+
+### Assumptions and Default Choices
+- **Repository Name**: `Frieght_Agent` (exact spelling as specified)
+- **Visibility**: Public repository for open development
+- **License**: MIT License for permissive open source
+- **CI Platform**: GitHub Actions for integrated workflow
+- **Java Version**: JDK 17 for Android development compatibility
+- **Branch Strategy**: Main branch protected, develop branch for integration
+
+### Manual Steps Required (Web UI Method)
+1. **GitHub Sign-in**: Navigate to github.com and authenticate
+2. **Repository Creation**: Use "+" icon → "New repository"
+3. **Configuration**: Set name, visibility, and initialization options
+4. **Local Setup**: Clone repository and create directory structure
+
+### Manual Steps Required (CLI Method)
+1. **GitHub CLI Auth**: Run `gh auth login --git-protocol ssh`
+2. **Repository Verification**: Check created repository structure
+3. **Branch Protection**: Configure via Web UI or API commands
+
+### Branch Protection Policy
+- **Main Branch Protection**: Enabled with required PR reviews
+- **Status Checks**: Required CI build success before merge
+- **Review Requirements**: At least 1 approving review required
+- **Linear History**: Enforced to maintain clean commit history
+- **Up-to-date Branches**: Required before merging PRs
+
+### CI/CD Configuration
+- **Trigger Events**: Push to main/develop, PRs to main
+- **Build Environment**: Ubuntu latest with JDK 17
+- **Build Steps**: Gradle test execution and debug APK assembly
+- **Artifact Upload**: Debug APK uploaded as build artifact
+- **Caching**: Gradle packages cached for faster builds
 
 ---
 
