@@ -3385,6 +3385,24 @@ gh auth status
 4. Copy the token immediately (it won't be shown again)
 5. Use the token in the authentication methods above
 
+### Repository Creation Requirement
+
+⚠️ **Important**: The repository `https://github.com/Ishabdullah/Frieght_Agent.git` must be created first before pushing.
+
+**Option 1: Manual Creation (Recommended)**
+1. Go to https://github.com/Ishabdullah
+2. Click "New repository" or go to https://github.com/new
+3. Set repository name: `Frieght_Agent`  
+4. Set description: `Frieght Agent - Android application for intelligent freight load discovery and management`
+5. Choose visibility: Public or Private
+6. **Do NOT** initialize with README, .gitignore, or license (we have our own)
+7. Click "Create repository"
+
+**Option 2: GitHub CLI (if permissions allow)**
+```bash
+gh repo create Ishabdullah/Frieght_Agent --public --description "Frieght Agent - Android application for intelligent freight load discovery and management" --clone=false
+```
+
 ### Git Repository Initialization
 
 **Step 1: Initialize Git Repository**
@@ -3443,12 +3461,14 @@ Generated with Claude Code on $(date -Iseconds)"
 
 **Step 5: Push to GitHub**
 ```bash
-# Push to GitHub repository
+# Push to GitHub repository (requires repository to exist first)
 git push -u origin main
 
 # Verify push was successful
 git log --oneline -5
 ```
+
+**Note**: If you encounter a "Repository not found" error, ensure the GitHub repository has been created first using one of the methods described in the "Repository Creation Requirement" section above.
 
 ### Verification Commands
 
