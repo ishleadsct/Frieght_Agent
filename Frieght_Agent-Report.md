@@ -4,6 +4,7 @@
 - [Project Overview](#project-overview)
 - [Prompt 1: Documentation Setup](#prompt-1-documentation-setup)
 - [Prompt 2: Dual-Environment Development Plan](#prompt-2-dual-environment-development-plan)
+- [Prompt 3: Termux Environment Setup](#prompt-3-termux-environment-setup)
 
 ## Project Overview
 This document serves as the authoritative record of all development work, instructions, and design decisions for the **Frieght Agent** application. Each prompt and its implementation will be documented here with complete details.
@@ -142,6 +143,110 @@ shasum -a 256 app/build/outputs/apk/debug/app-debug.apk
 - **Reproducible Builds**: Gradle wrapper ensures consistent builds across environments
 - **Branch Strategy**: feature/, develop, main branches with environment-specific commit guidelines
 - **Verification Method**: APK checksum comparison to confirm identical builds
+
+---
+
+## Prompt 3: Termux Environment Setup
+
+### Original Prompt
+```
+You are Claude Code. Generate an exact, copyable sequence of Termux shell commands and explanations to:
+
+- update packages,
+- install git,
+- install OpenJDK 17 (best available in Termux),
+- install wget/unzip/zip,
+- run termux-setup-storage,
+- configure SSH for GitHub (generate key, add instructions for copying public key),
+- install GitHub CLI (gh) if available,
+- set global git user.name ("Ish Abdullah") and git user.email ("ish.freight.dev@example.com"),
+- set up a workspace directory with guidance on Android storage constraints.
+
+Also include a one-paragraph checklist of Termux limitations (memory, adb caveats, file system mounts).
+
+Configuration:
+- Desired JDK: 17
+- Git auth method: SSH
+```
+
+### Implementation Steps
+1. Created comprehensive step-by-step Termux setup guide with copyable commands
+2. Organized commands into logical sections with detailed explanations
+3. Included manual steps for SSH key GitHub integration
+4. Configured git user settings with specified name and email
+5. Set up workspace directory structure with storage guidance
+6. Documented comprehensive Termux limitations checklist
+7. Added verification commands to confirm successful installation
+
+### Commands and Configuration Generated
+
+#### Core Package Installation
+```bash
+pkg update && pkg upgrade -y
+pkg install git openjdk-17 wget unzip zip curl nano vim -y
+termux-setup-storage
+```
+
+#### Java Environment Setup
+```bash
+export JAVA_HOME=$PREFIX/opt/openjdk-17
+echo "export JAVA_HOME=$PREFIX/opt/openjdk-17" >> ~/.bashrc
+```
+
+#### SSH Key Generation and GitHub Configuration
+```bash
+ssh-keygen -t ed25519 -C "ismail.t.abdullah@gmail.com" -f ~/.ssh/id_ed25519
+chmod 700 ~/.ssh && chmod 600 ~/.ssh/id_ed25519 && chmod 644 ~/.ssh/id_ed25519.pub
+eval "$(ssh-agent -s)" && ssh-add ~/.ssh/id_ed25519
+cat ~/.ssh/id_ed25519.pub
+ssh -T git@github.com
+```
+
+#### GitHub CLI Installation
+```bash
+pkg install gh -y
+gh auth login --git-protocol ssh
+```
+
+#### Git Configuration
+```bash
+git config --global user.name "Ish Abdullah"
+git config --global user.email "ismail.t.abdullah@gmail.com"
+git config --global url.ssh://git@github.com/.insteadOf https://github.com/
+```
+
+#### Workspace Setup
+```bash
+mkdir -p ~/workspace/android-projects/freight-agent
+cd ~/workspace/android-projects
+echo "export ANDROID_HOME=~/android-sdk" >> ~/.bashrc
+echo "export GRADLE_OPTS=\"-Dorg.gradle.daemon=false -Xmx2g\"" >> ~/.bashrc
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/Termux-Setup-Commands.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+- `~/.bashrc` (environment variables added)
+- `~/.ssh/id_ed25519` and `~/.ssh/id_ed25519.pub` (SSH keys generated)
+
+### Assumptions and Default Choices
+- **SSH Key Type**: Ed25519 (modern, secure, efficient for mobile devices)
+- **Workspace Location**: `~/workspace/android-projects/` for organization
+- **Memory Allocation**: 2GB max heap size for Gradle (mobile constraints)
+- **Git Protocol**: SSH preferred over HTTPS for security
+- **Gradle Daemon**: Disabled to conserve memory on mobile device
+
+### Manual Steps Required
+1. **Storage Permission**: Accept Android storage permission prompt for `termux-setup-storage`
+2. **SSH Key**: Copy public key to GitHub.com → Settings → SSH and GPG keys
+3. **GitHub CLI Auth**: Follow interactive prompts for `gh auth login`
+4. **SSH Verification**: Confirm GitHub connection with `ssh -T git@github.com`
+
+### Termux Limitations Summary
+- **Memory Constraints**: 2-4GB RAM limit, requires `-Xmx2g` for Gradle, disabled daemon
+- **Storage Restrictions**: Scoped storage limitations, symbolic link differences from standard Linux
+- **Development Limitations**: No Android emulators, limited ADB access on same device, ARM64 compatibility issues
+- **Process Management**: Background process termination by battery optimization, network policy restrictions
 
 ---
 
