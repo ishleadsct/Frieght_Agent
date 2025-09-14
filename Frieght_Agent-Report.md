@@ -13,6 +13,10 @@
 - [Prompt 9: Background Scheduling System](#prompt-9-background-scheduling-system)
 - [Prompt 10: Notification and Digest System](#prompt-10-notification-and-digest-system)
 - [Prompt 11: Search Criteria and Scoring System](#prompt-11-search-criteria-and-scoring-system)
+- [Prompt 12: Kotlin + Compose Architecture](#prompt-12-kotlin--compose-architecture)
+- [Prompt 13: UX Wireframes & Copy](#prompt-13-ux-wireframes--copy)
+- [Prompt 14: Operational Policies](#prompt-14-operational-policies)
+- [Prompt 15: Handover Package](#prompt-15-handover-package)
 
 ## Project Overview
 This document serves as the authoritative record of all development work, instructions, and design decisions for the **Frieght Agent** application. Each prompt and its implementation will be documented here with complete details.
@@ -2044,6 +2048,1492 @@ data class ScoringWeights(
 - **Multi-criteria Optimization**: Pareto frontier analysis
 - **Seasonal Adjustments**: Time-based scoring variations
 - **Collaborative Filtering**: Recommendations based on similar users
+
+---
+
+## Prompt 12: Kotlin + Compose Architecture
+
+### Original Prompt
+```
+You are Claude Code. Propose Kotlin + Compose architecture for Frieght Agent:
+
+- Layers: data, domain, ui
+- DI: Hilt
+- Navigation: Jetpack Navigation Compose with deep links
+- Offline cache: Room, retention 7 days
+- Feature flags via Firebase Remote Config
+- Connections module: multi-tenant credentials
+- Folder/module structure + skeleton Kotlin interfaces:
+  - LoadRepository
+  - BrokerRepository
+  - AgentService
+  - SavedSearchManager
+```
+
+### Implementation Steps
+1. Designed comprehensive multi-module architecture following clean architecture principles
+2. Created detailed folder structure with separation of concerns across data, domain, and UI layers
+3. Implemented Hilt dependency injection configuration for multi-module project
+4. Designed Jetpack Navigation Compose with deep linking support for freightagent:// scheme
+5. Created Room database schema with 7-day cache retention policy and automatic cleanup
+6. Integrated Firebase Remote Config for dynamic feature flag management
+7. Developed multi-tenant connections module for secure provider credential management
+8. Generated complete skeleton interfaces for all core repositories and services
+9. Included comprehensive testing strategy and performance optimization guidelines
+
+### Commands and Configuration Generated
+
+#### Multi-Module Project Structure
+```
+frieght-agent/
+├── app/                           # Main application module
+├── core/
+│   ├── common/                    # Shared utilities and extensions
+│   ├── network/                   # Network layer with Retrofit/OkHttp
+│   ├── database/                  # Room database with entities
+│   ├── datastore/                 # DataStore preferences
+│   └── design-system/             # Compose UI components and theme
+├── feature/
+│   ├── search/                    # Load search functionality
+│   ├── saved-searches/            # Saved search management
+│   ├── notifications/             # Notification and digest management
+│   ├── profile/                   # User profile and settings
+│   └── onboarding/               # Authentication and onboarding
+├── data/
+│   ├── load/                      # Load data sources and repositories
+│   ├── broker/                    # Broker data management
+│   ├── user/                      # User data and preferences
+│   └── connections/               # Multi-tenant credential management
+└── domain/
+    ├── load/                      # Load business logic
+    ├── broker/                    # Broker business logic
+    ├── search/                    # Search and scoring algorithms
+    └── auth/                      # Authentication use cases
+```
+
+#### Core Repository Interfaces
+```kotlin
+interface LoadRepository {
+    suspend fun searchLoads(request: LoadSearchRequest, forceRefresh: Boolean = false): Flow<PagingData<Load>>
+    suspend fun getLoadById(loadId: String): Load?
+    suspend fun getCachedLoadsForSearch(savedSearchId: String): List<Load>
+    suspend fun trackLoadInteraction(loadId: String, action: LoadInteractionType)
+    suspend fun cleanupExpiredCache()
+}
+
+interface BrokerRepository {
+    suspend fun getBrokerById(brokerId: String): Broker?
+    suspend fun getApprovedBrokers(): Flow<List<Broker>>
+    suspend fun updateBrokerApproval(brokerId: String, approved: Boolean)
+    suspend fun getBrokerStats(brokerId: String): BrokerStats?
+    suspend fun searchBrokers(query: String): List<Broker>
+}
+
+interface AgentService {
+    suspend fun pollSavedSearch(savedSearchId: String): Int
+    suspend fun generateDigest(userId: String, digestType: DigestType): LoadDigest
+    suspend fun evaluateInstantAlert(load: Load, userId: String): AlertPriority?
+    suspend fun scoreLoads(loads: List<Load>, searchCriteria: SearchCriteria): List<ScoredLoad>
+    suspend fun trackDataUsage(userId: String, bytesUsed: Long)
+    suspend fun isWithinDataLimits(userId: String): Boolean
+}
+
+interface SavedSearchManager {
+    suspend fun createSavedSearch(request: CreateSavedSearchRequest): SavedSearch
+    fun getSavedSearches(userId: String): Flow<List<SavedSearch>>
+    suspend fun updateSavedSearch(savedSearchId: String, updates: SavedSearchUpdate)
+    suspend fun deleteSavedSearch(savedSearchId: String)
+    suspend fun toggleSavedSearchActive(savedSearchId: String, active: Boolean)
+    suspend fun getSavedSearchResults(savedSearchId: String): List<Load>
+    suspend fun schedulePolling(savedSearch: SavedSearch)
+    suspend fun cancelPolling(savedSearchId: String)
+}
+```
+
+#### Hilt Dependency Injection Configuration
+```kotlin
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+    @Provides
+    @Singleton
+    fun provideFreightDatabase(@ApplicationContext context: Context): FreightDatabase {
+        return Room.databaseBuilder(context, FreightDatabase::class.java, "freight_agent_db")
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .build()
+    }
+    
+    @Provides
+    @Singleton
+    fun provideFirebaseRemoteConfig(): FirebaseRemoteConfig {
+        return Firebase.remoteConfig.apply {
+            setConfigSettingsAsync(
+                remoteConfigSettings {
+                    minimumFetchIntervalInSeconds = if (BuildConfig.DEBUG) 0 else 3600
+                }
+            )
+        }
+    }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class RepositoryModule {
+    @Binds
+    abstract fun bindLoadRepository(loadRepositoryImpl: LoadRepositoryImpl): LoadRepository
+    
+    @Binds
+    abstract fun bindBrokerRepository(brokerRepositoryImpl: BrokerRepositoryImpl): BrokerRepository
+    
+    @Binds
+    abstract fun bindSavedSearchManager(savedSearchManagerImpl: SavedSearchManagerImpl): SavedSearchManager
+    
+    @Binds
+    abstract fun bindAgentService(agentServiceImpl: AgentServiceImpl): AgentService
+}
+```
+
+#### Deep Link Navigation Configuration
+```kotlin
+composable(
+    route = "load/{loadId}",
+    arguments = listOf(navArgument("loadId") { type = NavType.StringType }),
+    deepLinks = listOf(navDeepLink { uriPattern = "freightagent://load/{loadId}" })
+) { backStackEntry ->
+    val loadId = backStackEntry.arguments?.getString("loadId")!!
+    LoadDetailsScreen(
+        loadId = loadId,
+        onNavigateBack = { navController.popBackStack() }
+    )
+}
+```
+
+#### Room Database with 7-Day Retention
+```kotlin
+@Entity(tableName = "load_cache")
+data class LoadCacheEntity(
+    @PrimaryKey val loadId: String,
+    val loadData: String, // JSON serialized load
+    val providerSource: String,
+    val cachedAt: Instant = Instant.now(),
+    val searchHash: String,
+    val expiresAt: Instant = Instant.now().plus(7, ChronoUnit.DAYS)
+)
+
+@Dao
+interface CacheDao {
+    @Query("SELECT * FROM load_cache WHERE searchHash = :searchHash AND expiresAt > :now")
+    suspend fun getCachedLoads(searchHash: String, now: Instant = Instant.now()): List<LoadCacheEntity>
+    
+    @Query("DELETE FROM load_cache WHERE expiresAt <= :now")
+    suspend fun cleanupExpiredCache(now: Instant = Instant.now()): Int
+    
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun cacheLoads(loads: List<LoadCacheEntity>)
+}
+```
+
+#### Firebase Remote Config Feature Flags
+```kotlin
+@Singleton
+class FeatureFlagManager @Inject constructor(
+    private val remoteConfig: FirebaseRemoteConfig
+) {
+    val isAdvancedScoringEnabled: Boolean
+        get() = remoteConfig.getBoolean("advanced_scoring_enabled")
+    
+    val maxDailyDataUsageMB: Long
+        get() = remoteConfig.getLong("max_daily_data_usage_mb")
+    
+    val instantAlertRpmThreshold: Double
+        get() = remoteConfig.getDouble("instant_alert_rpm_threshold")
+    
+    suspend fun fetchAndActivate(): Boolean {
+        return remoteConfig.fetchAndActivate().await()
+    }
+}
+```
+
+#### Multi-Tenant Connections Module
+```kotlin
+@Singleton
+class ConnectionManager @Inject constructor(
+    private val encryptedPreferences: EncryptedSharedPreferences,
+    private val providerRegistry: ProviderRegistry
+) {
+    suspend fun getActiveConnections(userId: String): List<ProviderConnection> {
+        val connections = encryptedPreferences.getConnections(userId)
+        return connections.filter { it.isActive && it.isValid() }
+    }
+    
+    suspend fun addConnection(userId: String, connection: ProviderConnection) {
+        val existingConnections = encryptedPreferences.getConnections(userId).toMutableList()
+        existingConnections.add(connection)
+        encryptedPreferences.saveConnections(userId, existingConnections)
+    }
+    
+    suspend fun testConnection(connection: ProviderConnection): ConnectionTestResult {
+        return try {
+            val provider = providerRegistry.getProvider(connection.providerId)
+            val testResult = provider.testConnection(connection.credentials)
+            ConnectionTestResult.Success(testResult)
+        } catch (exception: Exception) {
+            ConnectionTestResult.Failure(exception.message ?: "Unknown error")
+        }
+    }
+}
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/Kotlin-Compose-Architecture-Specification.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Architecture Design Decisions
+
+#### Layer Separation Strategy
+- **Data Layer**: Repository implementations, data sources, and data transformation
+- **Domain Layer**: Business logic, use cases, domain models, and repository interfaces  
+- **UI Layer**: Compose screens, ViewModels, navigation, and user input processing
+- **Core Modules**: Shared utilities, network configuration, database, and design system
+
+#### Multi-Module Benefits
+- **Parallel Development**: Teams can work on different features simultaneously
+- **Build Performance**: Gradle incremental compilation and caching improvements
+- **Code Reusability**: Shared core modules across features
+- **Testing Isolation**: Individual module testing without full app compilation
+
+#### Dependency Injection Architecture
+- **Singleton Components**: Application-level dependencies (database, network, remote config)
+- **ViewModel Components**: Screen-specific dependencies with proper scoping
+- **Feature Modules**: Isolated dependency graphs for each feature
+- **Testing Support**: Easy mocking and dependency replacement for tests
+
+### Data Management Strategy
+
+#### Offline-First Architecture
+- **Cache Strategy**: 7-day retention with automatic cleanup workers
+- **Data Sync**: Background sync with conflict resolution
+- **Pagination Support**: Efficient loading of large datasets with Room + Paging3
+- **Network Optimization**: Request batching and compression
+
+#### Feature Flag Implementation
+- **Remote Configuration**: Firebase Remote Config with local defaults
+- **A/B Testing Support**: Gradual feature rollout and user segmentation
+- **Emergency Controls**: Instant feature disable capability
+- **Development Overrides**: Local overrides for testing and debugging
+
+#### Multi-Tenant Security
+- **Encrypted Storage**: Android Keystore + EncryptedSharedPreferences
+- **Credential Isolation**: Per-user provider credential management
+- **Token Management**: Automatic refresh with fallback authentication
+- **Connection Testing**: Real-time provider connectivity validation
+
+### Testing and Quality Assurance
+
+#### Testing Strategy
+- **Unit Tests**: Repository interfaces, use cases, and business logic
+- **Integration Tests**: Database operations and network communication
+- **UI Tests**: Compose navigation and user interaction flows
+- **Contract Tests**: Provider API integration validation
+
+#### Performance Optimization
+- **Memory Management**: Lazy loading, bounded caches, and LRU eviction
+- **Network Efficiency**: Connection pooling, compression, and request batching
+- **UI Performance**: Compose stability annotations and minimal recomposition
+- **Background Processing**: WorkManager constraints and efficient scheduling
+
+### Assumptions and Technical Decisions
+
+#### Technical Stack Decisions
+- **Jetpack Compose**: Modern declarative UI framework for Android
+- **Room Database**: Type-safe database access with SQLite under the hood
+- **Retrofit + OkHttp**: Robust networking with interceptors and adapters
+- **Hilt**: Google-recommended dependency injection for Android
+- **Navigation Compose**: Type-safe navigation with deep link support
+
+#### Business Logic Assumptions
+- **Multi-Provider Support**: Users may have access to multiple load board providers
+- **Offline Capability**: Core functionality available without internet connection
+- **Data Usage Tracking**: 50MB daily limit requires monitoring and enforcement
+- **Feature Flexibility**: Remote feature flags enable rapid response to issues
+
+#### Security and Privacy Considerations
+- **Data Encryption**: All sensitive data encrypted at rest and in transit
+- **Credential Security**: Provider credentials never stored in plaintext
+- **PII Protection**: Personal information redacted from logs and analytics
+- **Permission Model**: Least privilege access throughout the application
+
+### Future Enhancement Opportunities
+
+#### Advanced Features
+- **Machine Learning**: Personalized load recommendations and scoring optimization
+- **Real-Time Updates**: WebSocket connections for instant load board updates
+- **Cross-Platform**: Shared business logic with Kotlin Multiplatform
+- **Voice Interface**: Integration with Google Assistant for hands-free operation
+
+#### Scalability Improvements  
+- **Microservices**: Backend decomposition for independent scaling
+- **CDN Integration**: Global content delivery for improved performance
+- **Database Sharding**: Horizontal scaling for large user bases
+- **Caching Strategies**: Redis integration for high-performance data access
+
+---
+
+## Prompt 13: UX Wireframes & Copy
+
+### Original Prompt
+```
+You are Claude Code. Produce low-fidelity wireframes (ASCII or Mermaid) + UX copy for Frieght Agent:
+
+Screens:
+- Onboarding
+- Settings → Connections
+- Preferences wizard
+- Saved Searches
+- Agent Criteria editor
+- Results list + Load Detail
+- Alerts inbox
+- Reports
+
+Include:
+- purpose + CTA
+- accessibility notes (WCAG AA)
+- sample copy (titles, buttons, empty/error states)
+- brand name: Frieght Agent
+- tone: concise, professional but approachable
+```
+
+### Implementation Steps
+1. Designed comprehensive ASCII wireframes for all 8 screen categories
+2. Created multi-step onboarding flow with account setup, equipment preferences, and provider connections
+3. Developed Settings → Connections interface for secure multi-provider credential management
+4. Built guided preferences wizard with rate criteria, geographic preferences, and alert settings
+5. Designed saved searches management with performance tracking and status indicators
+6. Created detailed agent criteria editor with 4-step form validation and real-time preview
+7. Developed results list with intelligent sorting and comprehensive load detail views
+8. Built alerts inbox with categorization, quick actions, and notification management
+9. Created reports dashboard with performance metrics, trends, and market insights
+10. Included comprehensive error states, empty states, and loading patterns
+11. Ensured WCAG AA compliance throughout with proper accessibility annotations
+
+### Commands and Configuration Generated
+
+#### 8 Core Screen Categories with ASCII Wireframes
+
+**1. Onboarding Flow (4 screens)**
+- Welcome screen with value proposition and account creation
+- Account setup with form validation and SMS opt-in
+- Equipment and geographic preferences selection
+- Provider connection setup with OAuth/API key options
+
+**2. Settings → Connections (3 screens)**
+- Connection overview with status indicators and provider management
+- Add provider selection with authentication methods
+- Provider authentication with security messaging and permissions
+
+**3. Preferences Wizard (5 screens)**
+- Welcome screen with time estimate and progress indicator
+- Rate preferences with minimum/target rates and deadhead limits
+- Geographic preferences with regional selection and avoidance areas
+- Alert preferences with notification types and timing
+- Confirmation screen with settings summary and next steps
+
+**4. Saved Searches (2 screens)**
+- Saved searches list with status indicators and performance metrics
+- Search performance details with analytics and recent results
+
+**5. Agent Criteria Editor (4 screens)**
+- Basic criteria with equipment types, rates, and deadhead limits
+- Geographic criteria with origin/destination and radius settings
+- Scheduling and broker preferences with rating filters
+- Alerts and review with polling frequency and load estimates
+
+**6. Results List + Load Detail (2 screens)**
+- Results list with intelligent sorting, scoring, and load cards
+- Detailed load view with route, payment, equipment, and broker information
+
+**7. Alerts Inbox (2 screens)**
+- Alerts inbox with categorization, time grouping, and quick actions
+- Alert settings with notification preferences and criteria management
+
+**8. Reports Dashboard (3 screens)**
+- Reports overview with KPIs, trends, and top performing searches
+- Detailed performance report with discovery metrics and recommendations
+- Market insights with rate trends, forecasts, and broker analysis
+
+#### UX Copy Strategy
+```
+Brand Voice Guidelines:
+• Tone: Concise, professional but approachable
+• Industry Knowledge: Understands freight terminology (RPM, deadhead, broker ratings)
+• Helpful Assistant: Provides context and guidance throughout
+• Transparency: Clear about costs, limitations, and data usage
+• Efficiency Focus: Emphasizes time-saving and profit optimization
+```
+
+#### Sample Copy Examples
+```
+Onboarding:
+- "Your intelligent freight partner"
+- "Find better loads faster with smart alerts"
+- "Tell us about your truck so we can find the best matching loads"
+
+Error States:
+- "⚠️ Connection Problem - We're having trouble connecting to load board services"
+- "🔍 No Loads Found - We couldn't find any loads matching your current search criteria"
+
+Success States:
+- "✅ Preferences Configured - Here's what we've set up for you"
+- "🟢 High Value Match - Score: 94/100"
+
+Empty States:
+- "📋 No Saved Searches - Create your first saved search to get automatic alerts"
+- "📊 No data yet - We'll show your performance metrics as you use the app"
+```
+
+#### Accessibility Implementation (WCAG AA)
+```
+Visual Design:
+• Color contrast ratio: 4.5:1 minimum for normal text, 3:1 for large text
+• Touch targets: Minimum 44dp for all interactive elements
+• Focus indicators: Clear visual focus indicators for keyboard navigation
+
+Content Structure:
+• Screen reader support: Proper heading structure, alt text for all icons/images
+• Form accessibility: All inputs properly labeled and associated with descriptions
+• Error messaging: Clear, contextual error messages with correction guidance
+
+User Control:
+• Time limits: No automatic timeouts except for security purposes
+• Navigation: Consistent navigation patterns and keyboard shortcuts
+• Content control: Ability to pause, stop, or hide moving content
+
+Semantic Structure:
+• Proper heading hierarchy (h1 → h2 → h3)
+• Form fieldsets with legends for grouped controls
+• Lists properly marked up (ordered/unordered as appropriate)
+• Tables with proper headers and captions where applicable
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/UX-Wireframes-Specification.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### UX Design Decisions
+
+#### Information Architecture
+- **Progressive Disclosure**: Complex features broken into multi-step wizards
+- **Context-Aware Help**: Inline explanations and tooltips throughout
+- **Status Communication**: Clear indicators for connection status, search performance, and system health
+- **Consistent Patterns**: Standardized layout patterns across similar screen types
+
+#### Interaction Design
+- **Touch-First Design**: All controls optimized for mobile interaction
+- **Quick Actions**: One-tap actions for common tasks (dismiss alerts, pause searches)
+- **Smart Defaults**: Pre-populated forms based on user preferences and industry standards
+- **Batch Operations**: Bulk actions where appropriate (mark all read, export reports)
+
+#### Content Strategy
+- **Freight Industry Terminology**: Proper use of RPM, deadhead, broker ratings, factoring
+- **Performance Context**: Always provide context for metrics (comparisons, trends, benchmarks)
+- **Action-Oriented Copy**: Clear CTAs that describe the outcome (Book This Load, Create Search)
+- **Error Prevention**: Warnings and confirmations before destructive actions
+
+### Responsive Design Considerations
+
+#### Mobile-First Approach
+- **Single Column Layouts**: All wireframes designed for portrait mobile screens
+- **Thumb-Friendly Navigation**: Bottom navigation bars and easy-reach CTAs
+- **Swipe Gestures**: Support for swipe actions on lists and cards
+- **Collapsible Sections**: Accordion patterns for information-dense screens
+
+#### Tablet and Desktop Adaptation
+- **Multi-Column Layouts**: Side-by-side information panels on larger screens
+- **Enhanced Data Visualization**: More detailed charts and graphs with larger displays
+- **Keyboard Shortcuts**: Power user features for desktop environments
+- **Multi-Window Support**: Split-screen support for comparing loads or searches
+
+### Performance and Technical UX
+
+#### Loading States
+- **Progressive Loading**: Show partial data while fetching complete results
+- **Skeleton Screens**: Placeholder content that matches final layout
+- **Time Estimates**: "Usually takes 5-15 seconds" to set expectations
+- **Cancellation Options**: Allow users to cancel long-running operations
+
+#### Offline Experience
+- **Offline Mode**: Core functionality available without internet connection
+- **Data Synchronization**: Clear indication of sync status and conflicts
+- **Cached Content**: Smart caching of recently viewed loads and searches
+- **Connection Recovery**: Seamless reconnection when network is restored
+
+### Assumptions and Design Constraints
+
+#### Technical Assumptions
+- **Screen Size**: Primary target is 5-7 inch mobile screens in portrait orientation
+- **Input Method**: Touch-first design with keyboard/voice support
+- **Network**: Assumes variable connectivity with offline fallback capabilities
+- **Platform**: Android-first design patterns with cross-platform considerations
+
+#### Business Assumptions
+- **User Expertise**: Users understand freight industry terminology and concepts
+- **Usage Patterns**: Primary usage during business hours with some 24/7 monitoring
+- **Device Context**: Often used in truck cabs, loading docks, and mobile environments
+- **Decision Speed**: Time-sensitive decisions requiring quick information access
+
+#### Regulatory Considerations
+- **Accessibility**: Full WCAG AA compliance for legal requirements
+- **Data Privacy**: Clear disclosure of data collection and sharing practices
+- **Regional Variations**: Support for different measurement units and payment terms
+- **Industry Standards**: Compliance with transportation industry data formats
+
+### Future Enhancement Opportunities
+
+#### Advanced UX Features
+- **Voice Interface**: Hands-free operation for driving contexts
+- **Gesture Control**: Advanced touch gestures for power users
+- **Personalization**: AI-driven interface adaptation based on user behavior
+- **Contextual Assistance**: Location and time-aware suggestions
+
+#### Integration Opportunities
+- **Wearable Support**: Apple Watch and Android Wear notifications
+- **Vehicle Integration**: Android Auto and Apple CarPlay compatibility
+- **Calendar Integration**: Automatic scheduling of pickup and delivery appointments
+- **Payment Integration**: Direct connection to factoring and payment systems
+
+---
+
+## Prompt 14: Operational Policies
+
+### Original Prompt
+```
+You are Claude Code. Define operational policies:
+
+- Timeout: 10s
+- Retries: max 3
+- Backoff: exponential (2s base, 30s max)
+- Token refresh and rate-limit handling
+- Offline caching 7 days, replay semantics
+- Log redaction (no PII), telemetry budget
+- Enforce Terms/AUP: only official APIs
+- UX messages:
+  - Invalid credentials
+  - Missing entitlements
+  - Rate-limited
+  - Offline mode
+
+Include centralized error handler code sample.
+```
+
+### Implementation Steps
+1. Defined comprehensive network timeout and retry policies with 10-second timeouts and exponential backoff
+2. Implemented token refresh and rate-limit handling with automatic retry scheduling
+3. Designed offline caching system with 7-day retention and intelligent replay semantics
+4. Created PII redaction policies with pattern matching for emails, phones, tokens, and sensitive data
+5. Implemented telemetry budget management with 500KB daily limits and usage tracking
+6. Developed Terms/AUP enforcement with approved provider validation and endpoint restrictions
+7. Created user-friendly error messages for all common failure scenarios
+8. Built comprehensive centralized error handler with exception mapping and recovery strategies
+9. Included production-ready Kotlin implementations for all operational policies
+10. Integrated security, privacy, and compliance measures throughout
+
+### Commands and Configuration Generated
+
+#### Network Timeout & Retry Configuration
+```kotlin
+object NetworkConfig {
+    const val CONNECTION_TIMEOUT = 10_000L // 10 seconds
+    const val READ_TIMEOUT = 10_000L       // 10 seconds
+    const val WRITE_TIMEOUT = 15_000L      // 15 seconds
+    const val MAX_RETRIES = 3
+    const val BASE_BACKOFF_DELAY = 2_000L  // 2 seconds
+    const val MAX_BACKOFF_DELAY = 30_000L  // 30 seconds
+    const val BACKOFF_MULTIPLIER = 2.0
+}
+
+suspend fun <T> executeWithRetry(operation: NetworkOperation, block: suspend () -> T): Result<T> {
+    repeat(NetworkConfig.MAX_RETRIES + 1) { attempt ->
+        try {
+            return Result.success(block())
+        } catch (exception: Exception) {
+            if (!retryPolicyManager.shouldRetry(attempt, exception, operation)) break
+            val delay = retryPolicyManager.calculateBackoffDelay(attempt)
+            delay(delay)
+        }
+    }
+    return Result.failure(lastException ?: Exception("Max retries exceeded"))
+}
+```
+
+#### Token Refresh & Authentication Management
+```kotlin
+@Singleton
+class TokenManager @Inject constructor(
+    private val secureStorage: SecureTokenStorage,
+    private val authService: AuthService,
+    private val mutex: Mutex = Mutex()
+) {
+    suspend fun getValidAccessToken(providerId: String): Result<String> {
+        return mutex.withLock {
+            val storedToken = secureStorage.getAccessToken(providerId)
+                ?: return Result.failure(NoTokenException("No stored token"))
+            
+            // Check if token expires within next 5 minutes
+            if (storedToken.expiresAt?.isBefore(Instant.now().plusSeconds(300)) == true) {
+                return refreshToken(providerId, storedToken.refreshToken)
+            }
+            return Result.success(storedToken.accessToken)
+        }
+    }
+}
+```
+
+#### Rate Limit Handling with Retry Scheduling
+```kotlin
+@Singleton
+class RateLimitManager @Inject constructor() {
+    suspend fun handleRateLimitResponse(providerId: String, response: HttpResponse): RateLimitInfo {
+        val retryAfter = response.headers["Retry-After"]?.toLongOrNull()
+        val rateLimitInfo = RateLimitInfo(
+            providerId = providerId,
+            retryAfter = retryAfter,
+            resetTime = response.headers["X-RateLimit-Reset"]?.toLongOrNull()?.let { Instant.ofEpochSecond(it) },
+            detectedAt = Instant.now()
+        )
+        
+        // Schedule retry if retry-after is reasonable (< 1 hour)
+        if (retryAfter != null && retryAfter <= 3600) {
+            scheduleRetryAfterRateLimit(providerId, retryAfter * 1000)
+        }
+        return rateLimitInfo
+    }
+}
+```
+
+#### Offline Caching with 7-Day Retention
+```kotlin
+@Entity(tableName = "offline_cache")
+data class OfflineCacheEntity(
+    @PrimaryKey val id: String,
+    val operationType: String,
+    val providerId: String,
+    val requestData: String,
+    val responseData: String?,
+    val createdAt: Instant,
+    val expiresAt: Instant = Instant.now().plus(7, ChronoUnit.DAYS),
+    val status: CacheStatus,
+    val retryCount: Int = 0
+)
+
+@Singleton
+class OfflineCacheManager @Inject constructor() {
+    suspend fun replayPendingRequests(): Int {
+        val pendingRequests = cacheDao.getPendingReplays()
+        var successCount = 0
+        
+        for (request in pendingRequests) {
+            if (request.retryCount >= 5) {
+                cacheDao.updateCacheStatus(request.id, CacheStatus.REPLAY_FAILED)
+                continue
+            }
+            val replayResult = replayRequest(request)
+            if (replayResult.isSuccess) successCount++
+        }
+        return successCount
+    }
+}
+```
+
+#### PII Redaction & Privacy Protection
+```kotlin
+@Singleton
+class LogRedactionManager @Inject constructor() {
+    companion object {
+        private val EMAIL_PATTERN = Regex("""[\w._%+-]+@[\w.-]+\.[A-Za-z]{2,}""")
+        private val PHONE_PATTERN = Regex("""\+?[\d\s\-\(\)]{10,}""")
+        private val TOKEN_PATTERN = Regex("""(?i)(token|key|secret|password)["':\s=]+["']?([A-Za-z0-9+/=]{20,})["']?""")
+        private const val REDACTION_PLACEHOLDER = "[REDACTED]"
+    }
+    
+    fun redactSensitiveData(message: String): String {
+        var redacted = message
+        redacted = EMAIL_PATTERN.replace(redacted) { matchResult ->
+            val email = matchResult.value
+            "${email.substringBefore("@").take(2)}***@${email.substringAfter("@")}"
+        }
+        redacted = PHONE_PATTERN.replace(redacted, "***-***-${REDACTION_PLACEHOLDER}")
+        redacted = TOKEN_PATTERN.replace(redacted) { "${it.groupValues[1]}=${REDACTION_PLACEHOLDER}" }
+        return redacted
+    }
+}
+```
+
+#### Terms/AUP Enforcement
+```kotlin
+@Singleton
+class ApiUsagePolicyEnforcer @Inject constructor(
+    private val approvedProviders: Set<String> = setOf(
+        "dat-loadboard", "truckstop-com", "123loadboard", "sylectus", "freight-finder"
+    )
+) {
+    fun validateProviderAccess(providerId: String): PolicyValidationResult {
+        return when {
+            !approvedProviders.contains(providerId) -> 
+                PolicyValidationResult.Violation(
+                    reason = "Provider not approved for integration",
+                    action = PolicyAction.BLOCK_REQUEST
+                )
+            isProviderBlacklisted(providerId) ->
+                PolicyValidationResult.Violation(
+                    reason = "Provider access temporarily suspended",
+                    action = PolicyAction.BLOCK_REQUEST
+                )
+            else -> PolicyValidationResult.Allowed
+        }
+    }
+}
+```
+
+#### User-Facing Error Messages
+```kotlin
+object ErrorMessages {
+    const val INVALID_CREDENTIALS = 
+        "Unable to connect to your account. Please check your login credentials and try again."
+    
+    const val MISSING_ENTITLEMENTS = 
+        "This feature requires additional permissions. Please contact your load board provider to upgrade your account access."
+    
+    const val RATE_LIMITED_WITH_TIME = 
+        "Too many requests. Please wait %d minutes before trying again."
+    
+    const val OFFLINE_MODE_ENABLED = 
+        "You're offline. Showing cached results and limited features are available."
+    
+    const val NETWORK_ERROR = 
+        "Connection problem. Check your internet connection and try again."
+    
+    const val SERVER_ERROR = 
+        "Service temporarily unavailable. We're working to resolve this issue."
+}
+```
+
+#### Centralized Error Handler
+```kotlin
+@Singleton
+class CentralizedErrorHandler @Inject constructor(
+    private val logRedactionManager: LogRedactionManager,
+    private val errorMessageProvider: ErrorMessageProvider,
+    private val retryPolicyManager: RetryPolicyManager,
+    private val rateLimitManager: RateLimitManager,
+    private val tokenManager: TokenManager
+) {
+    suspend fun <T> handleApiCall(
+        operation: NetworkOperation,
+        apiCall: suspend () -> T
+    ): Result<T> {
+        
+        // Check rate limits before making request
+        if (rateLimitManager.isRateLimited(operation.providerId)) {
+            val waitTime = rateLimitManager.getRemainingWaitTime(operation.providerId)
+            return Result.failure(RateLimitError(providerId = operation.providerId, retryAfterMs = waitTime))
+        }
+        
+        // Execute with comprehensive error handling
+        return executeWithRetry(operation) {
+            try {
+                val result = apiCall()
+                // Cache successful results if applicable
+                if (operation.isCacheable) {
+                    offlineCacheManager.cacheResponse(operation.type, operation.providerId, operation.request, result)
+                }
+                result
+            } catch (exception: Exception) {
+                handleException(operation, exception)
+            }
+        }
+    }
+    
+    private suspend fun <T> handleException(operation: NetworkOperation, exception: Exception): T {
+        val appError = mapExceptionToAppError(exception, operation)
+        
+        // Log with PII redaction
+        logError(operation, appError, exception)
+        
+        // Handle specific error recovery
+        when (appError) {
+            is AuthenticationError -> handleAuthenticationError(operation.providerId, appError)
+            is RateLimitError -> handleRateLimitError(operation.providerId, appError)
+            is NetworkError -> handleNetworkError(operation, appError)
+        }
+        
+        throw appError
+    }
+}
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/Operational-Policies-Specification.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Operational Policy Design Decisions
+
+#### Network Resilience Strategy
+- **10-Second Timeouts**: Balance between user experience and network variability
+- **3 Retry Maximum**: Prevents excessive API usage while allowing for transient failures
+- **Exponential Backoff**: 2s base with 2x multiplier up to 30s maximum prevents server overload
+- **Jitter Addition**: Random variance prevents thundering herd problems
+
+#### Authentication & Security Management
+- **Proactive Token Refresh**: Refresh tokens 5 minutes before expiration
+- **Mutex Protection**: Thread-safe token refresh prevents race conditions
+- **Automatic Recovery**: Single retry attempt on 401 responses
+- **Secure Storage**: Android Keystore integration for credential protection
+
+#### Rate Limiting & API Compliance
+- **Header-Based Detection**: Parse Retry-After and X-RateLimit headers
+- **Intelligent Scheduling**: WorkManager integration for automated retry scheduling
+- **Provider-Specific Limits**: Different rate limits per load board provider
+- **Graceful Degradation**: Clear user messaging when limits are reached
+
+#### Offline Capability & Data Persistence
+- **7-Day Retention**: Automatically expire cached data after one week
+- **Replay Semantics**: Queue failed write operations for automatic retry
+- **Status Tracking**: Track cache status (cached, pending, replaying, failed, expired)
+- **Cleanup Management**: Automated cleanup of expired cache entries
+
+#### Privacy & Security Compliance
+- **PII Redaction**: Pattern matching for emails, phone numbers, tokens, SSNs, credit cards
+- **Telemetry Budget**: 500KB daily limit with usage tracking and reset
+- **Audit Logging**: Security events logged for compliance monitoring
+- **Data Minimization**: Only log necessary information with sensitive data redacted
+
+#### Terms & Acceptable Use Policy
+- **Approved Providers**: Whitelist of authorized load board integrations
+- **Endpoint Validation**: Restrict API access to approved endpoints only
+- **Parameter Sanitization**: Block prohibited parameters from requests
+- **Dynamic Blacklisting**: Support for temporary provider suspensions
+
+### Quality Assurance & Monitoring
+
+#### Error Classification System
+- **Authentication Errors**: Invalid credentials, expired tokens, missing entitlements
+- **Rate Limit Errors**: Request limits, daily quotas, temporary throttling
+- **Network Errors**: Connectivity issues, timeouts, server problems
+- **Data Errors**: Parsing failures, validation errors, corruption issues
+- **Provider Errors**: Maintenance windows, API changes, permission denials
+
+#### User Experience Considerations
+- **Clear Error Messages**: Non-technical language explaining problems and solutions
+- **Recovery Guidance**: Specific instructions for resolving issues
+- **Offline Indicators**: Clear communication about cached vs. live data
+- **Progress Feedback**: Loading states and retry attempt notifications
+
+#### Operational Monitoring
+- **Error Rate Tracking**: Monitor API failure rates by provider and error type
+- **Performance Metrics**: Track timeout frequencies and retry success rates
+- **Cache Effectiveness**: Monitor cache hit rates and replay success rates
+- **Security Events**: Track authentication failures and policy violations
+
+### Assumptions and Design Constraints
+
+#### Technical Assumptions
+- **Network Variability**: Mobile networks have variable latency and reliability
+- **Provider Differences**: Each load board has different API patterns and limits
+- **Device Resources**: Limited storage and battery life on mobile devices
+- **Security Requirements**: Transportation industry compliance and audit needs
+
+#### Business Assumptions
+- **API Stability**: Load board APIs have reasonable uptime and consistency
+- **User Patterns**: Users expect immediate response for search, tolerance for background sync
+- **Data Sensitivity**: Load information contains business-critical data requiring protection
+- **Compliance Needs**: Industry regulations require audit trails and data protection
+
+#### Regulatory Considerations
+- **Data Protection**: GDPR, CCPA compliance for personal information handling
+- **Industry Standards**: DOT and FMCSA requirements for transportation data
+- **Audit Requirements**: Logging and monitoring for business compliance
+- **Cross-Border**: Support for US, Canada, and Mexico freight operations
+
+### Future Enhancement Opportunities
+
+#### Advanced Resilience Features
+- **Circuit Breaker Pattern**: Automatic provider isolation during extended outages
+- **Adaptive Timeouts**: Dynamic timeout adjustment based on network conditions
+- **Multi-Provider Fallback**: Automatic switching to alternative providers
+- **Predictive Caching**: ML-based cache warming for frequently accessed data
+
+#### Enhanced Security Measures
+- **Certificate Pinning**: Additional protection against man-in-the-middle attacks
+- **Anomaly Detection**: ML-based detection of unusual API usage patterns
+- **Zero-Trust Architecture**: Continuous authentication and authorization
+- **Hardware Security**: Integration with device security features (TPM, Secure Enclave)
+
+---
+
+## Prompt 15: Handover Package
+
+### Original Prompt
+```
+You are Claude Code. Deliver handover package:
+
+1. Test plan:
+   - Unit, integration, contract, E2E
+   - Mock fixtures (pagination, rate limits, entitlements, instant_accept)
+   - KPI: 95% alerts ≤5m latency
+2. CI/CD:
+   - GitHub Actions workflow using ./gradlew wrapper
+   - Debug + release builds
+   - Release checklist: versioning, signing, changelog
+3. Security/ops:
+   - Secrets rotation cadence
+   - Telemetry privacy rules
+   - Tenant-ops runbook
+   - Alert kill switch
+4. Build artifacts:
+   - Debug/release APK/AAB paths
+   - Commands for signed release bundle (./gradlew bundleRelease)
+
+Output in /docs/HANDOVER.md with CI YAML stubs and runbook.
+Package ID: com.freightagent.app
+Signing plan: defer
+CI: GitHub Actions
+```
+
+### Implementation Steps
+1. Created comprehensive test plan covering unit, integration, contract, and E2E testing strategies
+2. Designed mock fixtures for complex scenarios including pagination, rate limits, entitlements, and instant accept
+3. Implemented KPI monitoring system for 95% alert delivery within 5-minute SLA requirement
+4. Created production-ready GitHub Actions CI/CD workflows with debug and release build automation
+5. Designed comprehensive release checklist with versioning, signing preparation, and changelog generation
+6. Developed security and operations runbooks with detailed rotation schedules and procedures
+7. Implemented telemetry privacy rules with data classification and PII protection
+8. Created tenant operations procedures for user onboarding, offboarding, and account management
+9. Built alert kill switch system for emergency response with global and provider-specific controls
+10. Documented complete build artifact structure and signed release bundle preparation
+11. Created build verification scripts and size optimization guidelines
+12. Included comprehensive operational procedures and monitoring dashboards
+
+### Commands and Configuration Generated
+
+#### Test Plan Implementation
+```kotlin
+// Test Coverage Requirements: 80% line coverage, 90% branch coverage
+class LoadScoringEngineTest {
+    @Test
+    fun `scores load with perfect criteria as 100 points`()
+    
+    @Test
+    fun `applies deadhead penalty correctly`()
+    
+    @Test
+    fun `handles missing broker rating gracefully`()
+}
+
+// Mock Fixtures Structure
+src/test/java/com/freightagent/app/fixtures/
+├── LoadFixtures.kt          # Sample loads with various criteria
+├── BrokerFixtures.kt        # Broker profiles and ratings
+├── SearchFixtures.kt        # Saved search configurations
+├── UserFixtures.kt          # User preferences and settings
+└── ApiResponseFixtures.kt   # Provider API response samples
+```
+
+#### GitHub Actions CI/CD Workflows
+```yaml
+# .github/workflows/android-ci.yml
+name: Android CI/CD
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  release:
+    types: [ published ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+      
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        
+    - name: Run unit tests
+      run: ./gradlew testDebugUnitTest
+      
+    - name: Run instrumented tests
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 34
+        target: google_apis
+        script: ./gradlew connectedDebugAndroidTest
+
+  build-release:
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'release'
+    steps:
+    - name: Build release bundle
+      run: ./gradlew bundleRelease
+      
+    - name: Upload release bundle
+      uses: actions/upload-artifact@v3
+      with:
+        name: release-aab
+        path: app/build/outputs/bundle/release/app-release.aab
+```
+
+#### KPI Monitoring for Alert Latency
+```kotlin
+class AlertLatencyMonitor @Inject constructor() {
+    fun trackAlertLatency(
+        savedSearchId: String,
+        loadDetectedAt: Instant,
+        alertDeliveredAt: Instant
+    ) {
+        val latencyMs = Duration.between(loadDetectedAt, alertDeliveredAt).toMillis()
+        
+        analytics.trackEvent("alert_latency") {
+            put("latency_ms", latencyMs)
+            put("within_5min_sla", latencyMs <= Duration.ofMinutes(5).toMillis())
+        }
+        
+        // Log SLA violations for monitoring
+        if (latencyMs > Duration.ofMinutes(5).toMillis()) {
+            Timber.w("Alert latency SLA violation: ${latencyMs}ms")
+        }
+    }
+}
+
+-- SQL Dashboard Query for 95% SLA Compliance
+SELECT 
+    COUNT(CASE WHEN latency_ms <= 300000 THEN 1 END) * 100.0 / COUNT(*) as sla_compliance_percent,
+    PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms) as p95_latency_ms
+FROM alert_latency_events 
+WHERE timestamp >= CURRENT_DATE - INTERVAL '24 hours';
+```
+
+#### Security Operations - Secrets Rotation Schedule
+```bash
+# Rotation Schedule:
+# OAuth Client Secrets: 90 days
+# API Keys (Provider): 180 days  
+# Database Credentials: 30 days
+# Firebase Service Account: 365 days
+# GitHub Deploy Keys: 365 days
+# CI/CD Service Tokens: 90 days
+
+#!/bin/bash
+# scripts/rotate-oauth-secrets.sh
+echo "1. Rotate OAuth secrets in provider consoles"
+echo "2. Update GitHub repository secrets"
+echo "3. Update Firebase Remote Config with new client IDs"
+echo "4. Monitor authentication metrics for 24 hours"
+```
+
+#### Telemetry Privacy Rules
+```kotlin
+enum class TelemetryDataClass(
+    val maxRetentionDays: Int,
+    val piiRedactionRequired: Boolean
+) {
+    OPERATIONAL(90, false),        // System metrics, performance data
+    USER_BEHAVIOR(30, true),       // App usage patterns, feature adoption
+    BUSINESS_METRICS(365, true),   // Load search patterns, conversion rates  
+    DIAGNOSTIC(7, true),           // Error logs, crash reports
+    SECURITY_AUDIT(2555, false)    // Auth events, security incidents
+}
+
+class TelemetryPrivacyManager @Inject constructor() {
+    fun filterTelemetryData(
+        data: Map<String, Any>,
+        dataClass: TelemetryDataClass,
+        userLocation: String?
+    ): Map<String, Any> {
+        var filteredData = data.toMutableMap()
+        
+        // Apply PII redaction if required
+        if (dataClass.piiRedactionRequired) {
+            filteredData = redactPII(filteredData)
+        }
+        
+        return filteredData
+    }
+}
+```
+
+#### Alert Kill Switch System
+```kotlin
+@Singleton
+class AlertKillSwitchManager @Inject constructor() {
+    suspend fun executeEmergencyShutdown(
+        reason: EmergencyReason,
+        scope: ShutdownScope = ShutdownScope.GLOBAL
+    ) {
+        when (scope) {
+            ShutdownScope.GLOBAL -> {
+                workManager.cancelAllWork()
+                notificationManager.disableAllNotifications()
+                updateRemoteConfigKillSwitch("alert_kill_switch_global", true)
+            }
+            is ShutdownScope.Provider -> {
+                workManager.cancelAllWorkByTag("provider_${scope.providerId}")
+                // Update provider-specific kill switch
+            }
+        }
+        
+        analytics.trackEvent("emergency_shutdown") {
+            put("reason", reason.name)
+            put("scope", scope.toString())
+        }
+    }
+}
+```
+
+#### Build Artifact Structure
+```
+# Debug Build Artifacts
+app/build/outputs/
+├── apk/debug/
+│   └── app-debug.apk                    # Debug APK for testing
+├── mapping/debug/
+│   └── mapping.txt                      # ProGuard mapping
+└── logs/
+    └── manifest-merger-debug-report.txt
+
+# Release Build Artifacts  
+app/build/outputs/
+├── bundle/release/
+│   └── app-release.aab                  # Android App Bundle for Play Store
+├── apk/release/
+│   └── app-release-unsigned.apk         # Unsigned release APK
+├── mapping/release/
+│   └── mapping.txt                      # ProGuard/R8 mapping (CRITICAL - keep for crash reports)
+└── native-debug-symbols/release/
+    └── native-debug-symbols.zip
+```
+
+#### Build Commands Reference
+```bash
+# Debug builds
+./gradlew assembleDebug                  # Build debug APK
+./gradlew installDebug                   # Install debug APK to device
+
+# Release builds
+./gradlew assembleRelease               # Build unsigned release APK  
+./gradlew bundleRelease                 # Build release App Bundle (AAB)
+
+# Testing and Quality
+./gradlew testDebugUnitTest            # Run unit tests
+./gradlew connectedDebugAndroidTest    # Run instrumented tests
+./gradlew lintDebug                    # Run lint analysis
+./gradlew ktlintCheck                  # Check Kotlin code style
+
+# Build verification
+./gradlew :app:analyzeReleaseBundle    # Analyze APK size and composition
+bundletool get-size total --apks=app-release.apks  # APK size analysis
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/docs/HANDOVER.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Handover Package Design Decisions
+
+#### Testing Strategy Architecture
+- **Test Pyramid Approach**: 70% unit tests, 20% integration tests, 5% contract tests, 5% E2E tests
+- **Coverage Requirements**: 80% line coverage minimum, 90% branch coverage for critical components
+- **Mock Fixture Organization**: Structured fixture library for consistent test data across all test types
+- **KPI Monitoring**: Real-time alert latency tracking with 95% SLA compliance requirement
+
+#### CI/CD Pipeline Design
+- **GitHub Actions Integration**: Native GitHub workflow with gradle wrapper usage
+- **Multi-Stage Pipeline**: Separate test, build debug, and build release jobs with proper dependencies
+- **Automated Testing**: Unit tests, instrumented tests, lint checks, and code quality validation
+- **Release Automation**: Automatic App Bundle generation and Play Console deployment preparation
+
+#### Security & Operations Framework
+- **Rotation Cadence**: Tiered approach based on security risk (30-365 days)
+- **Privacy-First Telemetry**: Data classification with automatic PII redaction and retention limits
+- **Multi-Tenant Operations**: Comprehensive user lifecycle management with automated onboarding/offboarding
+- **Emergency Response**: Kill switch system with global, provider-specific, and user-specific scopes
+
+#### Build Management System
+- **Artifact Organization**: Clear separation of debug vs release builds with proper naming conventions
+- **Size Optimization**: ProGuard/R8 configuration, resource shrinking, and APK splitting strategies
+- **Verification Scripts**: Automated build validation with package verification and size monitoring
+- **Future-Ready Signing**: Prepared configuration for production signing implementation
+
+### Quality Assurance & Compliance
+
+#### Testing Excellence
+- **Comprehensive Coverage**: All major user journeys and edge cases covered
+- **Performance Testing**: Alert delivery latency monitoring with SLA compliance tracking
+- **Contract Validation**: Provider API compatibility testing with realistic mock responses
+- **Accessibility Testing**: WCAG AA compliance verification integrated into CI pipeline
+
+#### Security Compliance
+- **Zero Secrets Exposure**: All sensitive data properly redacted from logs and telemetry
+- **Audit Trail**: Complete tracking of security events and administrative actions
+- **Privacy Protection**: GDPR/CCPA compliant data handling with geographic restrictions
+- **Emergency Procedures**: Documented incident response with automated containment capabilities
+
+#### Operational Excellence
+- **Monitoring Integration**: Comprehensive dashboards for KPI tracking and performance monitoring
+- **Automated Recovery**: Self-healing systems with automatic retry and fallback mechanisms
+- **Documentation Standards**: Complete runbooks for all operational procedures
+- **Team Training**: Clear handover documentation for development and operations teams
+
+### Key Performance Indicators
+
+#### Critical Success Metrics
+- **Alert Latency SLA**: 95% of alerts delivered within 5 minutes
+- **Test Coverage**: ≥80% overall coverage, ≥90% for critical components
+- **Build Success Rate**: ≥95% for all CI/CD pipeline runs
+- **Security Compliance**: 100% PII redaction, zero credential exposure
+
+#### Operational Metrics
+- **Provider Connection Health**: >99% API connectivity uptime
+- **User Onboarding Success**: >90% successful account setup completion
+- **Emergency Response Time**: <5 minutes for kill switch activation
+- **Build Performance**: <10 minutes for complete CI/CD pipeline execution
+
+### Deployment Readiness
+
+#### Production Prerequisites
+1. Firebase project configured with Remote Config and Crashlytics
+2. GitHub repository with Actions enabled and secrets configured
+3. Google Play Console account with internal testing track prepared
+4. Monitoring dashboards configured for KPI tracking
+5. Security team trained on kill switch procedures
+
+#### Next Steps for Implementation
+1. Set up GitHub Actions workflows in repository
+2. Configure Firebase Remote Config for feature flags and kill switches
+3. Implement app signing configuration when ready for production
+4. Set up monitoring dashboards for alert latency and system health
+5. Train development and operations teams on procedures and runbooks
+
+This comprehensive handover package ensures smooth transition to production operations with enterprise-grade testing, security, monitoring, and deployment capabilities. All systems are designed for scalability, reliability, and compliance with industry standards for transportation technology applications.
+
+---
+
+## GitHub Upload
+
+### Authentication Setup
+
+Before pushing project files to GitHub, you must authenticate using one of the following methods:
+
+#### Method 1: Environment Variable (Recommended)
+
+**On Termux (Samsung Galaxy S24 Ultra):**
+```bash
+# Set environment variable for current session
+export GITHUB_TOKEN="your-token-here"
+
+# Persist for future sessions
+echo 'export GITHUB_TOKEN="your-token-here"' >> ~/.bashrc && source ~/.bashrc
+
+# Verify token is set
+echo "Token configured: ${GITHUB_TOKEN:0:10}..."
+```
+
+**On macOS (MacBook Air M4 - zsh):**
+```bash
+# Set environment variable for current session
+export GITHUB_TOKEN="your-token-here"
+
+# Persist for future sessions
+echo 'export GITHUB_TOKEN="your-token-here"' >> ~/.zshrc && source ~/.zshrc
+
+# Verify token is set
+echo "Token configured: ${GITHUB_TOKEN:0:10}..."
+```
+
+#### Method 2: GitHub CLI Authentication (Alternative)
+
+**For both Termux and macOS:**
+```bash
+# Install GitHub CLI if not already installed
+# Termux: pkg install gh
+# macOS: brew install gh (if using Homebrew)
+
+# Authenticate with GitHub
+gh auth login
+
+# When prompted, select:
+# 1. GitHub.com
+# 2. HTTPS
+# 3. Paste your token when prompted
+# 4. Choose your preferred text editor (nano/vim)
+
+# Verify authentication
+gh auth status
+```
+
+#### Creating a GitHub Personal Access Token
+
+1. Go to GitHub.com → Settings → Developer settings → Personal access tokens → Tokens (classic)
+2. Click "Generate new token (classic)"
+3. Select scopes: `repo` (Full control of private repositories)
+4. Copy the token immediately (it won't be shown again)
+5. Use the token in the authentication methods above
+
+### Git Repository Initialization
+
+**Step 1: Initialize Git Repository**
+```bash
+# Navigate to project root
+cd /data/data/com.termux/files/home  # Termux
+# cd ~/frieght-agent                 # macOS (adjust path as needed)
+
+# Initialize Git repository
+git init
+
+# Set main branch as default
+git branch -M main
+
+# Configure Git user (if not already configured)
+git config user.name "Your Name"
+git config user.email "your-email@example.com"
+```
+
+**Step 2: Add Remote Origin**
+```bash
+# Add GitHub repository as remote origin
+git remote add origin https://github.com/Ishabdullah/Frieght_Agent.git
+
+# Verify remote is configured correctly
+git remote -v
+```
+
+**Step 3: Stage All Project Files**
+```bash
+# Add all project files to staging area
+git add .
+
+# Verify files are staged
+git status
+```
+
+**Step 4: Create Initial Commit**
+```bash
+# Create initial commit with descriptive message
+git commit -m "initial commit from Claude Code
+
+- Complete Frieght Agent Android application specification
+- Comprehensive architecture with Kotlin + Jetpack Compose
+- Security specifications with OAuth2 + PKCE authentication
+- Provider integration schemas for multiple load board APIs
+- Background scheduling with WorkManager and notification system
+- Search criteria and scoring algorithms for load optimization
+- UX wireframes and copy for all major application screens
+- Operational policies with error handling and offline caching
+- Complete handover package with CI/CD and testing strategies
+- Production-ready build configuration and deployment procedures
+
+Generated with Claude Code on $(date -Iseconds)"
+```
+
+**Step 5: Push to GitHub**
+```bash
+# Push to GitHub repository
+git push -u origin main
+
+# Verify push was successful
+git log --oneline -5
+```
+
+### Verification Commands
+
+**Check Repository Status:**
+```bash
+# View commit history
+git log --oneline --graph --all
+
+# Check current branch and tracking
+git branch -vv
+
+# Verify remote connection
+git remote show origin
+```
+
+**File Verification:**
+```bash
+# List all tracked files
+git ls-files | head -20
+
+# Check working directory status
+git status --porcelain
+
+# Verify specific documentation files
+ls -la *.md docs/
+```
+
+### Cross-Platform Reproducibility
+
+These commands work identically on both environments:
+
+**Termux (Samsung Galaxy S24 Ultra - Android 15):**
+- Terminal: Termux app
+- Git version: Latest available via `pkg install git`
+- Working directory: `/data/data/com.termux/files/home`
+- Shell: bash (default)
+
+**macOS (MacBook Air M4 - macOS Sequoia):**
+- Terminal: Terminal.app or iTerm2
+- Git version: System git or Homebrew git
+- Working directory: `~/frieght-agent` (or chosen project location)  
+- Shell: zsh (default)
+
+### Security Notes
+
+⚠️ **Important Security Practices:**
+- Never commit tokens or secrets to the repository
+- Use environment variables or GitHub CLI authentication only
+- Rotate personal access tokens every 90 days
+- Limit token scope to minimum required permissions (`repo` scope only)
+- Revoke tokens if compromised or no longer needed
+
+### Troubleshooting
+
+**Authentication Issues:**
+```bash
+# Clear Git credential cache
+git config --global --unset credential.helper
+
+# Test GitHub connection
+ssh -T git@github.com  # For SSH (if configured)
+gh auth status          # For GitHub CLI
+```
+
+**Push Issues:**
+```bash
+# Force push (use with caution)
+git push --force-with-lease origin main
+
+# Reset to last known good state
+git reset --hard HEAD~1
+
+# Check for large files
+git ls-files | xargs ls -la | sort -k5 -nr | head -10
+```
+
+**File Encoding Issues (Termux specific):**
+```bash
+# Set proper locale
+export LANG=en_US.UTF-8
+export LC_ALL=en_US.UTF-8
+
+# Verify file encodings
+file -i *.md
+```
 
 ---
 

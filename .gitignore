@@ -1,0 +1,77 @@
+# Frieght Agent .gitignore
+
+# Embedded Git repositories (not part of this project)
+Ultra_AI_Project/
+llama.cpp/
+piper/
+whisper.cpp/
+
+# Build artifacts
+*.apk
+*.aab
+*.aar
+build/
+.gradle/
+gradle/
+gradlew
+gradlew.bat
+
+# IDE and editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+
+# Local configuration
+local.properties
+gradle-wrapper.properties
+
+# Cache directories
+.cache/
+.npm/
+node_modules/
+
+# Termux specific
+.bash_history
+.lesshst
+.wget-hsts
+.ssh/
+.cargo/
+.config/
+.kivy/
+.termux/
+
+# Backup files
+*.bak
+*.backup
+*.orig
+
+# Large binary files
+*.zip
+*.tar.gz
+*.tar.bz2
+*.7z
+
+# Shared storage symlink
+shared-storage
+storage/
+
+# Scripts not part of project
+check_files.sh
+split_files.sh
+split_files.sh.bak
