@@ -9,6 +9,7 @@
 - [Prompt 5: Android Project Scaffold](#prompt-5-android-project-scaffold)
 - [Prompt 6: macOS Development Environment](#prompt-6-macos-development-environment)
 - [Prompt 7: Security Specification](#prompt-7-security-specification)
+- [Prompt 8: Provider Integration Schemas](#prompt-8-provider-integration-schemas)
 
 ## Project Overview
 This document serves as the authoritative record of all development work, instructions, and design decisions for the **Frieght Agent** application. Each prompt and its implementation will be documented here with complete details.
@@ -905,6 +906,253 @@ suspend fun refreshAccessToken(): Result<TokenResponse> {
 - **Hardware Security Module**: Enhanced key management
 - **Zero-Trust Architecture**: Continuous authentication and authorization
 - **Quantum-Resistant Cryptography**: Future-proofing against quantum threats
+
+---
+
+## Prompt 8: Provider Integration Schemas
+
+### Original Prompt
+```
+You are Claude Code. Design provider-agnostic schemas and adapter pattern:
+
+Normalized Load JSON:
+- id, origin {lat,lon,address}, destination {lat,lon,address}, pickup_date, delivery_date, equipment_type, weight, length, rate_info {amount,currency,rpm}, deadhead_miles, broker {id,name,contact}, posting_time, instant_accept, entitlement_flags
+
+Normalized Broker JSON:
+- id, name, rating, contact_channels, terms_url, is_approved
+
+Provide:
+- Example mappings from PROVIDER_SAMPLE_1 and PROVIDER_SAMPLE_2
+- Pagination + rate-limit backoff strategy
+- Contract tests with JSON fixtures
+
+Config:
+- Provider API endpoints: TBD
+- Entitlement flags: instant_accept, rate_intelligence
+```
+
+### Implementation Steps
+1. Created comprehensive provider-agnostic schemas for Load and Broker entities
+2. Designed adapter pattern with base interface for multiple provider integrations
+3. Implemented two sample provider adapters with complete data transformations
+4. Created provider registry and aggregated service for multi-provider searches
+5. Implemented rate limiting with token bucket algorithm and exponential backoff
+6. Developed pagination framework with validation and navigation
+7. Created comprehensive contract testing framework with JSON fixtures
+8. Included configuration management and mock data factories
+
+### Commands and Configuration Generated
+
+#### Normalized Schema Definitions
+```kotlin
+@Serializable
+data class NormalizedLoad(
+    val id: String,
+    val origin: Location,
+    val destination: Location,
+    val pickupDate: Instant,
+    val deliveryDate: Instant,
+    val equipmentType: String,
+    val weight: Double,
+    val length: Double,
+    val rateInfo: RateInfo,
+    val deadheadMiles: Double,
+    val broker: BrokerSummary,
+    val postingTime: Instant,
+    val instantAccept: Boolean,
+    val entitlementFlags: List<String>
+)
+```
+
+#### Provider Adapter Interface
+```kotlin
+interface LoadProvider {
+    val providerId: String
+    val displayName: String
+    val baseUrl: String
+    
+    suspend fun getLoads(request: LoadSearchRequest, pagination: PaginationParams): Result<PagedResponse<NormalizedLoad>>
+    suspend fun getBrokers(pagination: PaginationParams): Result<PagedResponse<NormalizedBroker>>
+    fun mapToNormalizedLoad(providerData: Any): NormalizedLoad
+    fun mapToNormalizedBroker(providerData: Any): NormalizedBroker
+}
+```
+
+#### Rate Limiting Implementation
+```kotlin
+class TokenBucketRateLimiter : RateLimiter {
+    override suspend fun <T> execute(operation: suspend () -> T): T {
+        val bucket = buckets.getOrPut(providerId) {
+            TokenBucket(capacity = getProviderRateLimit(providerId))
+        }
+        bucket.acquire()
+        return operation()
+    }
+}
+```
+
+#### Aggregated Service
+```kotlin
+suspend fun searchLoads(request: LoadSearchRequest): Result<AggregatedResponse<NormalizedLoad>> {
+    val providerResults = enabledProviders.map { provider ->
+        async { provider.getLoads(request, pagination) }
+    }.awaitAll()
+    
+    return Result.success(AggregatedResponse(
+        data = providerResults.flatMap { it.getOrNull()?.data ?: emptyList() }
+    ))
+}
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/Provider-Integration-Schemas.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Architecture Design Decisions
+
+#### Provider Abstraction Strategy
+- **Adapter Pattern**: Clean separation between provider-specific APIs and normalized data
+- **Registry Pattern**: Centralized provider management and discovery
+- **Factory Pattern**: Dynamic provider instantiation based on configuration
+- **Strategy Pattern**: Configurable rate limiting and retry policies per provider
+
+#### Data Normalization Approach
+- **Unified Schema**: Single data model for all providers reduces complexity
+- **Lossless Mapping**: Provider-specific data preserved through extension fields
+- **Type Safety**: Kotlin serialization ensures data integrity
+- **Validation**: Schema validation at adapter boundaries
+
+#### Concurrency and Performance
+- **Parallel Execution**: Multi-provider searches executed concurrently
+- **Rate Limiting**: Token bucket algorithm prevents API abuse
+- **Exponential Backoff**: Resilient retry strategy for transient failures
+- **Pagination**: Efficient data loading with configurable page sizes
+
+### Provider Mapping Examples
+
+#### Sample Provider 1 Transformation
+```kotlin
+override fun mapToNormalizedLoad(providerData: Any): NormalizedLoad {
+    val data = providerData as SampleProvider1Load
+    
+    return NormalizedLoad(
+        id = "${providerId}_${data.loadId}",
+        origin = Location(
+            lat = data.pickupLocation.latitude,
+            lon = data.pickupLocation.longitude,
+            address = "${data.pickupLocation.city}, ${data.pickupLocation.state}"
+        ),
+        rateInfo = RateInfo(
+            amount = data.rateAmount,
+            currency = "USD",
+            rpm = data.rateAmount / data.totalMiles
+        ),
+        entitlementFlags = mapEntitlementFlags(data.features)
+    )
+}
+```
+
+#### Sample Provider 2 Transformation  
+```kotlin
+override fun mapToNormalizedLoad(providerData: Any): NormalizedLoad {
+    val data = providerData as SampleProvider2Load
+    
+    return NormalizedLoad(
+        id = "${providerId}_${data.uuid}",
+        origin = Location(
+            lat = data.origin.coordinates[1], // [lon, lat] format
+            lon = data.origin.coordinates[0],
+            address = data.origin.fullAddress
+        ),
+        pickupDate = Instant.ofEpochSecond(data.pickupTimestamp),
+        instantAccept = data.bookingOptions.instantBook
+    )
+}
+```
+
+### Rate Limiting and Resilience
+
+#### Token Bucket Configuration
+- **Provider 1**: 100 requests/minute, 20 burst capacity
+- **Provider 2**: 60 requests/minute, 15 burst capacity
+- **Default**: 30 requests/minute, 10 burst capacity
+- **Refill Strategy**: Linear refill every second
+
+#### Exponential Backoff Strategy
+- **Initial Delay**: 500ms for first retry
+- **Max Delay**: 30 seconds for subsequent retries
+- **Backoff Multiplier**: 2.0x increase per retry
+- **Max Retries**: 3 attempts before failure
+- **Retryable Errors**: Timeouts, 429, 5xx HTTP status codes
+
+### Testing and Quality Assurance
+
+#### Contract Testing Framework
+- **Abstract Base Class**: Common test patterns for all providers
+- **JSON Fixtures**: Realistic test data for each provider format
+- **Field Validation**: Required field presence and data type verification
+- **Pagination Testing**: Multi-page response handling validation
+- **Error Scenarios**: Provider failure and recovery testing
+
+#### Mock Data Strategy
+- **Factory Pattern**: Consistent test data generation
+- **Realistic Data**: GPS coordinates, dates, and business rules
+- **Edge Cases**: Boundary conditions and error scenarios
+- **Performance Testing**: Large dataset handling validation
+
+### Configuration Management
+
+#### Provider Configuration Schema
+```kotlin
+data class ProviderConfiguration(
+    val providerId: String,
+    val baseUrl: String,
+    val rateLimit: RateLimitConfig,
+    val retryConfig: RetryConfig,
+    val entitlements: List<String>
+)
+```
+
+#### Environment-Specific Settings
+- **Development**: Relaxed rate limits, verbose logging
+- **Staging**: Production-like limits, detailed monitoring
+- **Production**: Strict limits, error alerting, audit logging
+- **Testing**: Mock responses, controlled scenarios
+
+### Assumptions and Trade-offs
+
+#### Technical Assumptions
+- **Provider APIs**: RESTful HTTP APIs with JSON responses
+- **Authentication**: API keys or OAuth tokens handled externally
+- **Data Consistency**: Provider data available within reasonable SLA
+- **Network Reliability**: Internet connectivity assumed for mobile app
+
+#### Performance Trade-offs
+- **Memory Usage**: In-memory caching vs. database persistence
+- **Latency**: Parallel requests vs. sequential processing
+- **Accuracy**: Real-time data vs. cached responses
+- **Complexity**: Feature completeness vs. implementation simplicity
+
+### Scalability and Extensibility
+
+#### Adding New Providers
+1. **Implement LoadProvider Interface**: Create provider-specific adapter
+2. **Add Configuration**: Define rate limits and retry policies
+3. **Create Mappings**: Transform provider data to normalized schema
+4. **Write Contract Tests**: Validate integration with test fixtures
+5. **Register Provider**: Add to provider registry and configuration
+
+#### Schema Evolution
+- **Backward Compatibility**: Additive changes only to normalized schema
+- **Versioning**: Provider-specific version handling in adapters
+- **Migration**: Automated data transformation for schema updates
+- **Deprecation**: Graceful handling of removed provider features
+
+#### Monitoring and Observability
+- **Provider Metrics**: Response times, success rates, error patterns
+- **Business Metrics**: Load volumes, conversion rates, user engagement
+- **System Health**: Memory usage, API quotas, network performance
+- **Alerting**: Real-time notifications for critical failures
 
 ---
 
