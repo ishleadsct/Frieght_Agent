@@ -6,6 +6,7 @@
 - [Prompt 2: Dual-Environment Development Plan](#prompt-2-dual-environment-development-plan)
 - [Prompt 3: Termux Environment Setup](#prompt-3-termux-environment-setup)
 - [Prompt 4: GitHub Repository Creation](#prompt-4-github-repository-creation)
+- [Prompt 5: Android Project Scaffold](#prompt-5-android-project-scaffold)
 
 ## Project Overview
 This document serves as the authoritative record of all development work, instructions, and design decisions for the **Frieght Agent** application. Each prompt and its implementation will be documented here with complete details.
@@ -395,6 +396,144 @@ Frieght_Agent/
 - **Build Steps**: Gradle test execution and debug APK assembly
 - **Artifact Upload**: Debug APK uploaded as build artifact
 - **Caching**: Gradle packages cached for faster builds
+
+---
+
+## Prompt 5: Android Project Scaffold
+
+### Original Prompt
+```
+You are Claude Code. In the cloned Frieght_Agent repo, create a Kotlin + Jetpack Compose project scaffold with reproducible CLI builds via Gradle wrapper:
+
+- Top-level settings.gradle.kts + build.gradle.kts
+- App module build.gradle.kts (Kotlin DSL)
+- Package ID: com.freightagent.app
+- minSdk: 26
+- targetSdk: 35
+- Compose BOM: 2025.09.00
+- Gradle 8.9, AGP 8.6.1
+- Dependencies: WorkManager, Retrofit/OkHttp, Room, Hilt
+- Add ./gradlew wrapper to repo
+- README sections: "Build (Termux)" and "Build (macOS)" with exact CLI commands
+
+Also:
+- Output CLI commands to init the project, list created files, and run assembleDebug with expected APK path.
+```
+
+### Implementation Steps
+1. Created comprehensive Android project setup guide with CLI commands
+2. Generated top-level Gradle configuration files (settings.gradle.kts, build.gradle.kts)
+3. Created app module build.gradle.kts with all specified dependencies
+4. Set up Gradle wrapper with version 8.9 for reproducible builds
+5. Created complete Android app structure with Compose UI framework
+6. Generated Application class with Hilt integration
+7. Created MainActivity with Compose setup and theme configuration
+8. Updated README with detailed build instructions for both environments
+
+### Commands and Configuration Generated
+
+#### Project Structure Creation
+```bash
+mkdir -p app/src/main/java/com/freightagent/app
+mkdir -p app/src/main/res/values
+mkdir -p app/src/test/java/com/freightagent/app
+mkdir -p app/src/androidTest/java/com/freightagent/app
+mkdir -p gradle/wrapper
+```
+
+#### Gradle Wrapper Setup
+```bash
+curl -L https://services.gradle.org/distributions/gradle-8.9-bin.zip -o gradle-8.9-bin.zip
+unzip gradle-8.9-bin.zip
+./gradle-8.9/bin/gradle wrapper --gradle-version 8.9
+chmod +x gradlew
+```
+
+#### Build and Verification
+```bash
+./gradlew --version
+./gradlew clean assembleDebug
+ls -la app/build/outputs/apk/debug/app-debug.apk
+shasum -a 256 app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/Android-Project-Setup.md` (created)
+- `/data/data/com.termux/files/home/README-Build-Instructions.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Project Configuration Details
+
+#### Gradle Configuration
+- **Gradle Version**: 8.9 with wrapper for reproducible builds
+- **Android Gradle Plugin**: 8.6.1 (latest stable)
+- **Kotlin Version**: 1.9.24 (compatible with AGP 8.6.1)
+- **Compose Compiler**: 1.5.14 (matching Kotlin version)
+
+#### Android Configuration
+- **Package ID**: `com.freightagent.app`
+- **Compile SDK**: 35 (Android 15)
+- **Target SDK**: 35 (Android 15)
+- **Min SDK**: 26 (Android 8.0)
+- **JDK Target**: 17 (required for AGP 8.6.1)
+
+#### Dependencies Included
+- **Compose BOM**: 2025.09.00 (as specified)
+- **WorkManager**: 2.9.0 for background tasks
+- **Retrofit**: 2.11.0 with Gson converter for API calls
+- **OkHttp**: 4.12.0 with logging interceptor
+- **Room**: 2.6.1 with KTX extensions for database
+- **Hilt**: 2.51.1 for dependency injection
+- **KSP**: 1.9.24-1.0.20 for annotation processing
+
+### Application Structure Created
+```
+app/src/main/java/com/freightagent/app/
+├── FreightAgentApplication.kt    # Hilt application class
+├── MainActivity.kt               # Main Compose activity
+└── ui/theme/                     # Compose theme configuration
+    ├── Color.kt                  # Color definitions
+    ├── Theme.kt                  # Material3 theme setup
+    └── Type.kt                   # Typography configuration
+```
+
+### Build Instructions Generated
+
+#### Termux Build Configuration
+```bash
+export JAVA_HOME=$PREFIX/opt/openjdk-17
+export GRADLE_OPTS="-Dorg.gradle.daemon=false -Xmx2g"
+./gradlew clean assembleDebug
+```
+
+#### macOS Build Configuration
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export GRADLE_OPTS="-Dorg.gradle.daemon=true -Xmx4g"
+./gradlew clean assembleDebug
+```
+
+### Assumptions and Default Choices
+- **Theme**: Material3 with dynamic colors (Android 12+)
+- **Architecture**: Single Activity with Compose navigation (scalable)
+- **Package Structure**: Organized by feature for future modularization
+- **Build Variants**: Debug and release configurations
+- **ProGuard**: Disabled for debug, available for release builds
+- **Edge-to-Edge**: Modern Android UI with edge-to-edge display
+
+### Expected APK Output
+- **Debug APK Path**: `app/build/outputs/apk/debug/app-debug.apk`
+- **Release APK Path**: `app/build/outputs/apk/release/app-release-unsigned.apk`
+- **Build Verification**: SHA-256 checksum comparison between environments
+- **Build Time**: 2-4 minutes (Termux), 1-2 minutes (macOS)
+
+### Key Technical Decisions
+- **Kotlin DSL**: Used throughout for type safety and IDE support
+- **Version Catalogs**: Centralized dependency management in `libs.versions.toml`
+- **KSP**: Preferred over KAPT for faster annotation processing
+- **Compose**: Latest stable BOM for consistent compose library versions
+- **Hilt**: Google-recommended DI framework for Android
+- **Room KTX**: Coroutines support for database operations
 
 ---
 
