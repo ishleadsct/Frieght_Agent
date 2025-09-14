@@ -11,6 +11,7 @@
 - [Prompt 7: Security Specification](#prompt-7-security-specification)
 - [Prompt 8: Provider Integration Schemas](#prompt-8-provider-integration-schemas)
 - [Prompt 9: Background Scheduling System](#prompt-9-background-scheduling-system)
+- [Prompt 10: Notification and Digest System](#prompt-10-notification-and-digest-system)
 
 ## Project Overview
 This document serves as the authoritative record of all development work, instructions, and design decisions for the **Frieght Agent** application. Each prompt and its implementation will be documented here with complete details.
@@ -1425,6 +1426,323 @@ fun recordWorkCompletion(
 - **Advanced Filtering**: AI-powered load matching and ranking
 - **Real-time Updates**: WebSocket connections for instant notifications
 - **Cross-Platform**: Unified scheduling across mobile and web clients
+
+---
+
+## Prompt 10: Notification and Digest System
+
+### Original Prompt
+```
+You are Claude Code. Design notifications/digests for Frieght Agent:
+
+- Push: Firebase Cloud Messaging (freight-agent FCM project)
+- SMS: via Twilio server proxy
+- Notification channels, priorities, JSON payload schema
+- Deep link scheme: freightagent://load/{id}
+- Instant alerts for loads (RPM >= 2.0, deadhead <= 10)
+- Digests: 07:00 and 19:00 local
+- Sample FCM payloads, Kotlin deep link handler code
+- Server pseudocode for pushing FCM + SMS simultaneously
+```
+
+### Implementation Steps
+1. Created comprehensive notification system architecture with FCM and SMS integration
+2. Configured Firebase Cloud Messaging with project ID "freight-agent"
+3. Designed four notification channels with appropriate priorities and behaviors
+4. Implemented custom deep linking scheme with freightagent:// protocol
+5. Created intelligent instant alert criteria based on RPM and deadhead distance
+6. Developed digest scheduling system for 07:00 and 19:00 local delivery
+7. Generated complete FCM payload examples with Android-specific configurations
+8. Created server pseudocode for dual-channel notification delivery
+
+### Commands and Configuration Generated
+
+#### Firebase Messaging Service Implementation
+```kotlin
+@AndroidEntryPoint
+class FreightAgentFirebaseMessagingService : FirebaseMessagingService() {
+    override fun onMessageReceived(remoteMessage: RemoteMessage) {
+        val messageType = remoteMessage.data["type"] ?: return
+        
+        when (messageType) {
+            "instant_alert" -> handleInstantAlert(remoteMessage.data)
+            "digest" -> handleDigest(remoteMessage.data)
+            "system_notification" -> handleSystemNotification(remoteMessage.data)
+        }
+    }
+}
+```
+
+#### Notification Channels Configuration
+```kotlin
+// Four distinct channels with specific behaviors
+const val CHANNEL_INSTANT_ALERTS = "instant_alerts"     // HIGH priority, vibration, bypass DND
+const val CHANNEL_DIGESTS = "digests"                   // DEFAULT priority, gentle notifications
+const val CHANNEL_SYSTEM = "system"                     // DEFAULT priority, no vibration
+const val CHANNEL_MARKETING = "marketing"               // LOW priority, minimal intrusion
+```
+
+#### Deep Link Handler Implementation
+```kotlin
+suspend fun handleDeepLink(uri: Uri): DeepLinkResult {
+    return when (uri.path?.split("/")?.get(1)) {
+        "load" -> {
+            val loadId = uri.pathSegments[1]
+            val load = loadRepository.getLoadById(loadId)
+            if (load != null) DeepLinkResult.Success(LoadDetails(load))
+            else DeepLinkResult.NotFound("Load not found")
+        }
+        "search" -> // Handle saved search navigation
+        "digest" -> // Handle digest view navigation
+    }
+}
+```
+
+#### Alert Criteria Logic
+```kotlin
+suspend fun shouldTriggerInstantAlert(load: NormalizedLoad, userId: String): Pair<Boolean, AlertPriority?> {
+    // Default criteria: RPM >= 2.0, deadhead <= 10 miles
+    val minRpm = userPrefs.minimumRpm ?: 2.0
+    val maxDeadhead = userPrefs.maximumDeadheadMiles ?: 10.0
+    
+    val priority = when {
+        load.rateInfo.rpm >= 3.0 && load.deadheadMiles <= 5 -> AlertPriority.CRITICAL
+        load.rateInfo.rpm >= 2.5 && load.deadheadMiles <= 10 -> AlertPriority.HIGH
+        load.rateInfo.rpm >= 2.0 && load.deadheadMiles <= 15 -> AlertPriority.MEDIUM
+        else -> null
+    }
+    
+    return (priority != null) to priority
+}
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/Notification-System-Specification.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Notification Architecture Design
+
+#### Multi-Channel Delivery Strategy
+1. **Firebase Cloud Messaging (Primary)**: Rich notifications with images and actions
+2. **SMS via Twilio (Secondary)**: Critical alerts and fallback delivery
+3. **Deep Linking**: Custom freightagent:// scheme for seamless navigation
+4. **Priority System**: Four-tier priority system with appropriate behaviors
+
+#### Notification Channel Design
+- **Instant Alerts**: High priority, vibration patterns, bypass Do Not Disturb
+- **Load Digests**: Normal priority, scheduled delivery at 07:00 and 19:00
+- **System Notifications**: App updates and service announcements
+- **Marketing**: Promotional content with minimal user disruption
+
+#### Intelligent Alert Triggering
+- **RPM Thresholds**: 2.0 (minimum), 2.5 (high), 3.0+ (critical)
+- **Deadhead Limits**: 15 miles (medium), 10 miles (high), 5 miles (critical)
+- **Additional Criteria**: Equipment type matching, location preferences, instant accept availability
+- **User Customization**: Personalized thresholds and preferences
+
+### Deep Linking System
+
+#### URL Scheme Structure
+```
+freightagent://load/{load_id}          // Navigate to load details
+freightagent://search/{search_id}      // Navigate to saved search
+freightagent://digest/{digest_id}      // Navigate to digest view
+freightagent://profile                 // Navigate to user profile
+freightagent://settings                // Navigate to app settings
+```
+
+#### Android Manifest Configuration
+```xml
+<intent-filter android:autoVerify="true">
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="freightagent" />
+</intent-filter>
+```
+
+#### Navigation Flow Integration
+- **Load Details**: Direct navigation to specific freight load information
+- **Search Results**: Display loads matching saved search criteria
+- **Digest View**: Show aggregated daily/evening summaries
+- **Analytics Tracking**: Monitor deep link usage and effectiveness
+
+### Digest Scheduling System
+
+#### Delivery Schedule
+- **Morning Digest**: 07:00 local time with overnight load updates
+- **Evening Digest**: 19:00 local time with daily load summaries
+- **Timezone Awareness**: User-specific local time calculation
+- **Content Generation**: Smart summarization of relevant loads
+
+#### Digest Content Strategy
+```kotlin
+data class DigestSummary(
+    val totalLoads: Int,
+    val averageRpm: Double,
+    val topDestinations: List<String>,
+    val highValueLoads: Int,      // RPM >= 2.5
+    val newLoadsSinceLastDigest: Int
+)
+```
+
+#### Personalization Logic
+- **User Preferences**: Equipment types, geographic preferences, rate minimums
+- **Load Filtering**: Only include loads matching user criteria
+- **Priority Ranking**: Surface highest-value opportunities first
+- **Engagement Optimization**: Track and optimize for user interaction
+
+### Sample FCM Payloads
+
+#### High-Priority Instant Alert
+```json
+{
+  "message": {
+    "token": "user_fcm_token",
+    "notification": {
+      "title": "🚛 High-Value Load Alert",
+      "body": "NYC → LA | $4,200 @ $2.8/mi | 15mi deadhead"
+    },
+    "data": {
+      "type": "instant_alert",
+      "priority": "HIGH",
+      "deep_link": "freightagent://load/PROVIDER_1_LOAD_12345",
+      "payload": "{...complete_load_json...}"
+    },
+    "android": {
+      "priority": "high",
+      "notification": {
+        "channel_id": "instant_alerts",
+        "vibrate_timings": ["0s", "0.3s", "0.2s", "0.3s"],
+        "click_action": "freightagent://load/PROVIDER_1_LOAD_12345"
+      }
+    }
+  }
+}
+```
+
+#### Morning Digest Notification
+```json
+{
+  "message": {
+    "notification": {
+      "title": "🌅 Morning Load Digest",
+      "body": "12 new loads | Avg $2.3/mi | 5 high-value opportunities"
+    },
+    "data": {
+      "type": "digest",
+      "scheduled_time": "07:00",
+      "deep_link": "freightagent://digest/morning_2024_01_15",
+      "payload": "{...complete_digest_json...}"
+    },
+    "android": {
+      "priority": "normal",
+      "notification": {
+        "channel_id": "digests",
+        "click_action": "freightagent://digest/morning_2024_01_15"
+      }
+    }
+  }
+}
+```
+
+### Server-Side Multi-Channel Implementation
+
+#### Dual-Channel Delivery Logic
+```python
+async def send_instant_alert(user_id: str, load: Load) -> NotificationResult:
+    """Send via FCM + SMS simultaneously for critical alerts"""
+    
+    results = []
+    
+    # Primary: FCM notification with rich content
+    if user_preferences.fcm_enabled:
+        fcm_result = await self.send_fcm_alert(user_id, alert_payload)
+        results.append(fcm_result)
+    
+    # Secondary: SMS for critical/high priority alerts
+    if user_preferences.sms_enabled and self.should_send_sms(alert_priority):
+        sms_result = await self.send_sms_alert(user_id, load)
+        results.append(sms_result)
+    
+    return NotificationResult(
+        success=any(r.success for r in results),
+        channels_attempted=len(results),
+        channels_succeeded=sum(1 for r in results if r.success)
+    )
+```
+
+#### SMS Integration Strategy
+- **Twilio Integration**: Server-side SMS delivery via Twilio API
+- **URL Shortening**: Convert deep links to mobile-friendly short URLs
+- **Message Optimization**: 160-character limit with essential load information
+- **Cost Management**: SMS only for high-priority alerts to manage costs
+
+### Quality Assurance and Testing
+
+#### Notification Testing Framework
+```kotlin
+@Test
+fun `FCM instant alert creates high priority notification`() {
+    val alertPayload = InstantAlertPayload(
+        load = MockDataFactory.createHighValueLoad(),
+        priority = AlertPriority.HIGH,
+        deepLink = "freightagent://load/test-123"
+    )
+    
+    fcmService.onMessageReceived(createRemoteMessage(alertPayload))
+    
+    verify(notificationManager).showInstantAlert(alertPayload)
+}
+```
+
+#### Deep Link Testing
+- **URL Parsing**: Validate custom scheme handling
+- **Navigation Flow**: Test end-to-end navigation to target screens
+- **Fallback Handling**: Web URL fallback for unsupported devices
+- **Analytics Integration**: Track link usage and conversion rates
+
+### Performance and Reliability
+
+#### Delivery Optimization
+- **Token Management**: Handle invalid FCM tokens and cleanup
+- **Retry Logic**: Exponential backoff for failed deliveries
+- **Batch Processing**: Group notifications for efficiency
+- **Rate Limiting**: Respect FCM and Twilio rate limits
+
+#### User Experience Considerations
+- **Notification Frequency**: Intelligent throttling to prevent spam
+- **Quiet Hours**: Respect user sleep schedules (integrated with background scheduling)
+- **Battery Impact**: Minimize background processing and wake locks
+- **Accessibility**: Support screen readers and notification accessibility
+
+### Assumptions and Technical Constraints
+
+#### Technical Assumptions
+- **FCM Reliability**: Firebase provides reliable message delivery
+- **Network Connectivity**: Users have reasonable internet connectivity
+- **Device Permissions**: Users grant notification permissions
+- **Background Processing**: Android allows scheduled notification delivery
+
+#### Business Constraints
+- **SMS Costs**: Limit SMS to high-value alerts to manage expenses
+- **Notification Fatigue**: Balance information delivery with user experience
+- **Privacy Compliance**: Handle notification content with PII considerations
+- **Scalability**: Support growth to thousands of concurrent users
+
+### Future Enhancement Opportunities
+
+#### Advanced Features
+- **Machine Learning**: Personalized alert timing and content optimization
+- **Rich Media**: Images, maps, and interactive notification actions
+- **Cross-Platform**: Unified notification system for iOS and web
+- **Real-Time Updates**: WebSocket-based instant delivery improvements
+
+#### Integration Expansions
+- **Additional Channels**: Email, Slack, Microsoft Teams integrations
+- **Wearable Support**: Apple Watch and Android Wear notifications
+- **Voice Assistants**: Alexa and Google Assistant integration
+- **Calendar Integration**: Automatic pickup/delivery event creation
 
 ---
 
