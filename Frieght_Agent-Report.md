@@ -8,6 +8,7 @@
 - [Prompt 4: GitHub Repository Creation](#prompt-4-github-repository-creation)
 - [Prompt 5: Android Project Scaffold](#prompt-5-android-project-scaffold)
 - [Prompt 6: macOS Development Environment](#prompt-6-macos-development-environment)
+- [Prompt 7: Security Specification](#prompt-7-security-specification)
 
 ## Project Overview
 This document serves as the authoritative record of all development work, instructions, and design decisions for the **Frieght Agent** application. Each prompt and its implementation will be documented here with complete details.
@@ -730,6 +731,180 @@ adb -s R5CR30XXXXX install app-debug.apk    # S24 Ultra
 - **Console.app**: System-level debugging for emulator issues
 - **Gradle Build Scans**: Performance analysis and optimization recommendations
 - **Android Studio Profiler**: App performance analysis on emulator
+
+---
+
+## Prompt 7: Security Specification
+
+### Original Prompt
+```
+You are Claude Code. Produce a security spec for Frieght Agent app auth:
+
+- Use OAuth for native apps via system browser + PKCE (RFC8252).
+- Redirect URI: com.freightagent.app:/oauth2redirect
+- Provider: accounts.google.com
+- Client ID: com.freightagent.app-client-id
+- Scopes: openid,profile,email
+- Forbid embedded secrets. Require server-side token exchange for services needing secrets.
+- Store tokens in Android Keystore + EncryptedSharedPreferences.
+- Show sample Kotlin code for EncryptedSharedPreferences.
+- Log redaction rules for PII, telemetry boundaries.
+- Runbook for rotating provider credentials and revoking tokens.
+```
+
+### Implementation Steps
+1. Created comprehensive security specification for OAuth2 authentication
+2. Documented RFC 8252 compliant PKCE flow with Google OAuth provider
+3. Implemented secure token storage using Android Keystore + EncryptedSharedPreferences
+4. Created sample Kotlin code for all security components
+5. Defined PII logging redaction rules with comprehensive pattern matching
+6. Established telemetry data boundaries and classification system
+7. Developed credential rotation and token revocation runbook
+8. Included security testing, monitoring, and compliance frameworks
+
+### Commands and Configuration Generated
+
+#### OAuth2 PKCE Configuration
+```kotlin
+// Authorization parameters
+const val AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+const val CLIENT_ID = "com.freightagent.app-client-id"
+const val REDIRECT_URI = "com.freightagent.app:/oauth2redirect"
+const val SCOPES = "openid profile email"
+```
+
+#### Secure Token Storage Implementation
+```kotlin
+// EncryptedSharedPreferences with Android Keystore
+private fun createEncryptedSharedPreferences(): SharedPreferences {
+    val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+    
+    return EncryptedSharedPreferences.create(
+        "secure_tokens",
+        masterKeyAlias,
+        context,
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+}
+```
+
+#### PII Redaction Rules
+```kotlin
+private val PII_PATTERNS = mapOf(
+    "email" to Regex("""[\w._%+-]+@[\w.-]+\.[A-Za-z]{2,}"""),
+    "access_token" to Regex("""(access_token|bearer)\s*[:=]\s*[\w\-._~+/]+=*"""),
+    "phone" to Regex("""\+?[\d\s\-\(\)]{10,}""")
+)
+```
+
+#### Token Rotation Commands
+```kotlin
+// Automatic token refresh
+suspend fun refreshAccessToken(): Result<TokenResponse> {
+    val refreshToken = secureTokenStorage.getRefreshToken()
+        ?: return Result.failure(Exception("No refresh token available"))
+    
+    val newTokens = tokenService.refreshToken(request)
+    secureTokenStorage.storeTokens(newTokens)
+    return Result.success(newTokens)
+}
+```
+
+### Files Created/Modified
+- `/data/data/com.termux/files/home/Security-Specification.md` (created)
+- `/data/data/com.termux/files/home/Frieght_Agent-Report.md` (updated)
+
+### Security Architecture Decisions
+
+#### Authentication Flow Design
+- **OAuth2 + PKCE**: RFC 8252 compliant native app authentication
+- **System Browser**: Leverages Android's secure browser instead of embedded WebView
+- **No Embedded Secrets**: Client credentials never stored in APK
+- **Server-Side Token Exchange**: Services requiring secrets use backend proxy
+
+#### Token Security Implementation
+- **Android Keystore**: Hardware-backed key storage when available
+- **EncryptedSharedPreferences**: AES256-GCM encryption for token storage
+- **Automatic Refresh**: Transparent token refresh with fallback to re-authentication
+- **Biometric Enhancement**: Optional biometric authentication for token access
+
+#### Data Protection Standards
+- **PII Redaction**: Comprehensive pattern matching for sensitive data
+- **Telemetry Boundaries**: Data classification system (None, Internal, Restricted, Forbidden)
+- **Logging Security**: All logs automatically redact tokens, emails, and sensitive data
+- **Audit Trail**: Security events logged for compliance monitoring
+
+### Security Boundaries
+
+#### Client-Side Boundaries
+1. **Token Storage**: Limited to EncryptedSharedPreferences + Keystore
+2. **PII Handling**: All sensitive data redacted from logs
+3. **Network Security**: HTTPS only, certificate pinning recommended
+4. **Code Obfuscation**: Production builds use ProGuard/R8
+
+#### Server-Side Integration
+1. **Token Exchange Proxy**: Backend handles services requiring client secrets
+2. **Centralized Revocation**: Server-side token revocation capabilities
+3. **Security Monitoring**: Centralized logging and anomaly detection
+4. **Credential Rotation**: Automated rotation with zero-downtime deployment
+
+### Compliance and Risk Management
+
+#### Security Controls
+- **Authentication**: Multi-factor with OAuth2 + PKCE
+- **Authorization**: Scope-based access control
+- **Data Encryption**: At rest (Keystore) and in transit (TLS)
+- **Audit Logging**: Comprehensive security event tracking
+- **Incident Response**: Automated token revocation procedures
+
+#### Privacy Protection
+- **Data Minimization**: Only collect necessary OAuth scopes
+- **Retention Limits**: Tokens expire per OAuth2 specification
+- **User Control**: Token revocation and account deletion
+- **Consent Management**: Clear scope explanations and user consent
+
+### Operational Procedures
+
+#### Credential Rotation Schedule
+- **OAuth Client**: Every 90 days or upon security incident
+- **Access Tokens**: Automatic refresh based on expiration
+- **Emergency Revocation**: Immediate upon breach detection
+- **Key Rotation**: Annual Android Keystore key rotation
+
+#### Monitoring and Alerting
+- **Failed Authentication**: Rate limiting and anomaly detection
+- **Token Abuse**: Unusual usage pattern detection
+- **Security Events**: Real-time alerting for critical events
+- **Compliance Metrics**: Regular security posture assessment
+
+### Testing and Validation
+
+#### Security Testing Framework
+- **Unit Tests**: PKCE implementation and token storage validation
+- **Integration Tests**: End-to-end authentication flow testing
+- **Security Scanning**: Static code analysis and dependency checking
+- **Penetration Testing**: Annual third-party security assessment
+
+#### Code Quality Gates
+- **Static Analysis**: Automated security vulnerability scanning
+- **Code Review**: Security-focused review process
+- **Dependency Audit**: Regular dependency vulnerability assessment
+- **Compliance Validation**: Automated compliance checking
+
+### Assumptions and Risk Acceptance
+- **Device Security**: Assumes Android security model integrity
+- **Network Security**: Relies on TLS for transport security
+- **Google OAuth**: Trusts Google as identity provider
+- **Backend Security**: Assumes secure server-side implementation
+- **User Behavior**: Assumes users maintain device physical security
+
+### Future Security Enhancements
+- **Certificate Pinning**: Implement for enhanced network security
+- **Advanced Threat Detection**: ML-based anomaly detection
+- **Hardware Security Module**: Enhanced key management
+- **Zero-Trust Architecture**: Continuous authentication and authorization
+- **Quantum-Resistant Cryptography**: Future-proofing against quantum threats
 
 ---
 
